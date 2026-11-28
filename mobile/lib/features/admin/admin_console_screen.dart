@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/api_endpoints.dart';
 import '../../core/network/api_client.dart';
@@ -495,63 +496,186 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
 
   // ==================== 1. EXECUTIVE ANALYTICS & OPERATIONS DASHBOARD (Screenshot 11) ====================
   Widget _buildOverviewSection(Map<String, dynamic> kpis) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'KIJANIMART ADMIN OPERATIONS',
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            color: KijaniColors.emerald,
-          ),
-        ),
-        const Text(
-          'Executive Analytics & Operations Dashboard',
-          style: TextStyle(
-            fontSize: 21,
-            fontWeight: FontWeight.w900,
-            color: KijaniColors.slate900,
-          ),
-        ),
-        const SizedBox(height: 12),
+    final pendingApprovals = _inventory
+        .where((p) =>
+            p['approval_status'] == 'PENDING_APPROVAL' ||
+            p['has_pending_changes'] == true)
+        .toList();
+    final lowStockItems = _inventory
+        .where((p) => ((p['stock'] as num?)?.toInt() ?? 0) <= 10)
+        .take(6)
+        .toList();
+    final topCatalogItems = (_overview['top_products'] is List &&
+            (_overview['top_products'] as List).isNotEmpty)
+        ? (_overview['top_products'] as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .take(5)
+            .toList()
+        : _inventory.take(5).toList();
 
-        // Automated Low-Stock Monitor Banner (Screenshot 11)
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+      children: [
+        // Deep Emerald Executive Command Card
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: KijaniColors.slate200),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF032D1E), Color(0xFF065F46), Color(0xFF047857)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF064E3B).withValues(alpha: 0.22),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.circle, size: 10, color: KijaniColors.emerald),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Automated Low-Stock Monitor: Checks every 5 minutes (threshold ≤ 10 units • email reminders max once every 6 hrs)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: KijaniColors.slate700,
-                    fontWeight: FontWeight.w600,
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.verified_user_rounded,
+                          size: 13,
+                          color: Color(0xFFFDE68A),
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          'KIJANIMART ADMIN OPERATIONS',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFFFDE68A),
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Executive Analytics & Live Store Control',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.white,
+                  height: 1.2,
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await ApiClient.instance.dio
-                      .post(ApiEndpoints.adminRunStockScan);
-                  _showToast('✓ Low-stock monitor scan completed!');
-                  _fetchAllAdminData();
-                },
-                icon: const Icon(Icons.refresh_rounded, size: 15),
-                label: const Text('Run Stock Scan Now'),
+              const SizedBox(height: 6),
+              Text(
+                '${_inventory.length} Live Products • ${_orders.length} Orders • ${_sellers.length} Marketplace Sellers',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white.withValues(alpha: 0.82),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: KijaniColors.emeraldDark,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () => setState(() => _section = 'inventory'),
+                    icon: const Icon(Icons.inventory_2_rounded, size: 15),
+                    label: const Text(
+                      'Manage Products',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                      foregroundColor: KijaniColors.slate900,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () => _openEditWizard(null),
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 15),
+                    label: const Text(
+                      'Add Product',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.35),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () async {
+                      await ApiClient.instance.dio
+                          .post(ApiEndpoints.adminRunStockScan);
+                      _showToast('✓ Low-stock monitor scan completed!');
+                      _fetchAllAdminData();
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 15),
+                    label: const Text(
+                      'Run Stock Scan',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
         // 6 KPI Cards (Screenshot 11)
         GridView.count(
@@ -600,7 +724,425 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
             ),
           ],
         ),
+
+        // Pending Seller Product Approvals & Edits (with Product Images)
+        if (pendingApprovals.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFFDE68A)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.pending_actions_rounded,
+                      color: Color(0xFFD97706),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Pending Seller Product Approvals (${pendingApprovals.length})',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ...pendingApprovals.take(4).map((prod) {
+                  final pid = (prod['product_id'] ?? '').toString();
+                  final hasPending = prod['has_pending_changes'] == true;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Row(
+                      children: [
+                        KijaniSmartImage(
+                          imageUrl: (prod['image'] ?? '').toString(),
+                          width: 48,
+                          height: 48,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (prod['name'] ?? '').toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: KijaniColors.slate900,
+                                ),
+                              ),
+                              Text(
+                                '${hasPending ? 'Edited by Seller' : 'New Seller Product'} • ${PricingUtils.formatKES(prod['price'] as num?)} KES',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF92400E),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconActionButton(
+                          icon: Icons.check_rounded,
+                          tooltip: 'Approve',
+                          color: Colors.white,
+                          bgColor: KijaniColors.emerald,
+                          onPressed: () async {
+                            if (hasPending) {
+                              await ApiClient.instance.dio.patch(
+                                ApiEndpoints.adminProductPendingChanges(pid),
+                                data: {'action': 'APPROVE'},
+                              );
+                            } else {
+                              await ApiClient.instance.dio.patch(
+                                ApiEndpoints.adminProductApproval(pid),
+                                data: {'approval_status': 'APPROVED'},
+                              );
+                            }
+                            _showToast('✓ Approved seller product!');
+                            _fetchAllAdminData();
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
+
+        // Low Stock Alert Items with Product Thumbnails
+        if (lowStockItems.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: KijaniColors.slate200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Low-Stock Alert Items (≤ 10 Units)',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w900,
+                          color: KijaniColors.slate900,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _invStockFilter = 'LOW';
+                        _section = 'inventory';
+                      }),
+                      child: const Text('View All →'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ...lowStockItems.map((prod) {
+                  final stock = (prod['stock'] as num?)?.toInt() ?? 0;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: KijaniColors.slate50,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: KijaniColors.slate200),
+                    ),
+                    child: Row(
+                      children: [
+                        KijaniSmartImage(
+                          imageUrl: (prod['image'] ?? '').toString(),
+                          width: 48,
+                          height: 48,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (prod['name'] ?? '').toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: KijaniColors.slate900,
+                                ),
+                              ),
+                              Text(
+                                '${prod['category'] ?? ''} • ${PricingUtils.formatKES(prod['price'] as num?)} KES',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: KijaniColors.slate500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: stock == 0
+                                ? const Color(0xFFFEE2E2)
+                                : const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            stock == 0 ? 'Sold Out' : '$stock left',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              color: stock == 0
+                                  ? KijaniColors.danger
+                                  : const Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconActionButton(
+                          icon: Icons.bolt_rounded,
+                          tooltip: 'Quick Restock',
+                          color: KijaniColors.emerald,
+                          bgColor: KijaniColors.emeraldLight,
+                          onPressed: () => _showQuickEditDialog(prod),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
+
+        // Live Catalog Showcase with Product Thumbnails
+        if (topCatalogItems.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: KijaniColors.slate200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Featured Catalog Products',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w900,
+                          color: KijaniColors.slate900,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _section = 'inventory'),
+                      child: const Text('Full Catalog →'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ...topCatalogItems.map((prod) {
+                  final stock = (prod['stock'] as num?)?.toInt() ?? 0;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: KijaniColors.slate50,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: KijaniColors.slate200),
+                    ),
+                    child: Row(
+                      children: [
+                        KijaniSmartImage(
+                          imageUrl: (prod['image'] ?? '').toString(),
+                          width: 48,
+                          height: 48,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (prod['name'] ?? '').toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: KijaniColors.slate900,
+                                ),
+                              ),
+                              Text(
+                                '${prod['category'] ?? 'Groceries'} • $stock units in stock',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: KijaniColors.slate500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '${PricingUtils.formatKES(prod['price'] as num?)} KES',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            color: KijaniColors.emeraldDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  InputDecoration _modernInput({
+    required String label,
+    String? hint,
+    IconData? icon,
+    bool isDense = false,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      isDense: isDense,
+      prefixIcon: icon != null
+          ? Icon(icon, size: 19, color: KijaniColors.emerald)
+          : null,
+      filled: true,
+      fillColor: KijaniColors.slate50,
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: isDense ? 11 : 14,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: KijaniColors.slate200),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: KijaniColors.slate200),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: KijaniColors.emerald, width: 1.6),
+      ),
+    );
+  }
+
+  Widget _modernFilterPill({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? KijaniColors.emerald : Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? KijaniColors.emerald : KijaniColors.slate200,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: KijaniColors.emerald.withValues(alpha: 0.2),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? Colors.white : KijaniColors.slate700,
+              ),
+              const SizedBox(width: 5),
+            ] else if (selected) ...[
+              const Icon(
+                Icons.check_rounded,
+                size: 14,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: selected ? Colors.white : KijaniColors.slate700,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -627,7 +1169,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     }).toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -646,140 +1188,276 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: KijaniColors.emerald,
                 foregroundColor: Colors.white,
+                elevation: 0,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
               onPressed: () => _openEditWizard(null),
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add New Product'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          onChanged: (v) => setState(() => _invSearch = v),
-          decoration: InputDecoration(
-            hintText: 'Search products by name, ID, SKU, or category...',
-            prefixIcon: const Icon(Icons.search),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              label: Text('All (${_inventory.length})'),
-              selected: _invStockFilter == 'ALL',
-              onSelected: (_) => setState(() => _invStockFilter = 'ALL'),
-            ),
-            ChoiceChip(
-              label: const Text('Pending Seller Edits'),
-              selected: _invStockFilter == 'PENDING',
-              onSelected: (_) => setState(() => _invStockFilter = 'PENDING'),
-            ),
-            ChoiceChip(
-              label: const Text('Low Stock ≤ 10'),
-              selected: _invStockFilter == 'LOW',
-              onSelected: (_) => setState(() => _invStockFilter = 'LOW'),
-            ),
-            ChoiceChip(
-              label: const Text('Flash Deals'),
-              selected: _invStockFilter == 'FLASH',
-              onSelected: (_) => setState(() => _invStockFilter = 'FLASH'),
+              label: const Text(
+                'Add New Product',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+              ),
             ),
           ],
         ),
         const SizedBox(height: 12),
+        TextField(
+          onChanged: (v) => setState(() => _invSearch = v),
+          decoration: _modernInput(
+            label: 'Search Inventory',
+            hint: 'Search products by name, ID, SKU, or category...',
+            icon: Icons.search_rounded,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _modernFilterPill(
+              label: 'All (${_inventory.length})',
+              selected: _invStockFilter == 'ALL',
+              onTap: () => setState(() => _invStockFilter = 'ALL'),
+            ),
+            _modernFilterPill(
+              label: 'Pending Seller Edits',
+              icon: Icons.rate_review_outlined,
+              selected: _invStockFilter == 'PENDING',
+              onTap: () => setState(() => _invStockFilter = 'PENDING'),
+            ),
+            _modernFilterPill(
+              label: 'Low Stock ≤ 10',
+              icon: Icons.warning_amber_rounded,
+              selected: _invStockFilter == 'LOW',
+              onTap: () => setState(() => _invStockFilter = 'LOW'),
+            ),
+            _modernFilterPill(
+              label: 'Flash Deals',
+              icon: Icons.bolt_rounded,
+              selected: _invStockFilter == 'FLASH',
+              onTap: () => setState(() => _invStockFilter = 'FLASH'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
 
         ...filtered.map((prod) {
           final pid = (prod['product_id'] ?? '').toString();
+          final skuText = (prod['sku'] ?? '').toString().trim().isNotEmpty
+              ? prod['sku'].toString()
+              : (pid.length >= 6 ? pid.substring(0, 6) : pid);
           final stock = (prod['stock'] as num?)?.toInt() ?? 0;
+          final discount = (prod['discount'] as num?)?.toInt() ?? 0;
+          final isFlash = prod['flash_sale'] == true;
           final hasPendingChanges = prod['has_pending_changes'] == true;
           final approvalStatus =
               (prod['approval_status'] ?? 'APPROVED').toString();
 
           return Container(
-            margin: const EdgeInsets.only(bottom: 10),
+            margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: hasPendingChanges || approvalStatus == 'PENDING_APPROVAL'
                     ? KijaniColors.amber
                     : KijaniColors.slate200,
+                width: hasPendingChanges || approvalStatus == 'PENDING_APPROVAL'
+                    ? 1.5
+                    : 1.0,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: KijaniColors.slate900.withValues(alpha: 0.03),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // 64x64 Rounded Product Image Thumbnail with Flash/Discount Overlay
+                    Stack(
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: KijaniColors.slate200),
+                          ),
+                          child: KijaniSmartImage(
+                            imageUrl: (prod['image'] ?? '').toString(),
+                            width: 64,
+                            height: 64,
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                        if (isFlash || discount > 0)
+                          Positioned(
+                            top: 4,
+                            left: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isFlash
+                                    ? KijaniColors.amber
+                                    : KijaniColors.danger,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                isFlash ? '⚡' : '-$discount%',
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             (prod['name'] ?? '').toString(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 14.5,
+                              fontSize: 15,
                               fontWeight: FontWeight.w900,
                               color: KijaniColors.slate900,
+                              height: 1.2,
                             ),
                           ),
+                          const SizedBox(height: 4),
                           Text(
-                            '#${prod['sku'] ?? pid.substring(0, 6)} • ${prod['weight']}${prod['measurement']} • ${prod['category']}',
+                            '#$skuText • ${prod['weight'] ?? '500'}${prod['measurement'] ?? 'g'} • ${prod['category'] ?? 'Groceries'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                               color: KijaniColors.slate500,
                             ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '${PricingUtils.formatKES(prod['price'] as num?)} KES',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: KijaniColors.emeraldDark,
+                                ),
+                              ),
+                              if (discount > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEE2E2),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '-$discount%',
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: KijaniColors.danger,
+                                    ),
+                                  ),
+                                ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: stock <= 0
+                                      ? const Color(0xFFFEE2E2)
+                                      : (stock <= 10
+                                          ? const Color(0xFFFEF3C7)
+                                          : KijaniColors.emeraldLight),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  stock <= 0
+                                      ? 'Sold Out'
+                                      : (stock <= 10
+                                          ? '$stock units • Low'
+                                          : '$stock units'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                    color: stock <= 0
+                                        ? KijaniColors.danger
+                                        : (stock <= 10
+                                            ? const Color(0xFFB45309)
+                                            : KijaniColors.emeraldDark),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                  ],
+                ),
+                if (hasPendingChanges ||
+                    approvalStatus == 'PENDING_APPROVAL') ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Row(
                       children: [
-                        Text(
-                          '${PricingUtils.formatKES(prod['price'] as num?)} KES (-${prod['discount'] ?? 0}%)',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        const Icon(
+                          Icons.rate_review_outlined,
+                          size: 15,
+                          color: Color(0xFFB45309),
                         ),
-                        Text(
-                          '$stock units',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: stock <= 10
-                                ? KijaniColors.amber
-                                : KijaniColors.emerald,
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            hasPendingChanges
+                                ? 'Seller Edits Pending Admin Approval'
+                                : 'New Seller Product Pending Admin Approval',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF92400E),
+                            ),
                           ),
                         ),
                       ],
-                    ),
-                  ],
-                ),
-                if (hasPendingChanges) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
-                    ),
-                    child: const Text(
-                      '✏️ Seller Edits Pending Admin Approval',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF92400E),
-                      ),
                     ),
                   ),
                 ],
@@ -914,8 +1592,13 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
       '4. Farm & Storage',
       '5. Nutrition & Review',
     ];
+    final validCategories = CategoryAisleStrip.categories
+        .where((c) => c['name'] != 'All')
+        .map((c) => c['name'] as String)
+        .toList();
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -932,9 +1615,10 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                 ),
               ),
             ),
-            TextButton(
+            TextButton.icon(
               onPressed: () => setState(() => _section = 'inventory'),
-              child: const Text('← Live Inventory'),
+              icon: const Icon(Icons.arrow_back_rounded, size: 15),
+              label: const Text('Live Inventory'),
             ),
           ],
         ),
@@ -948,16 +1632,10 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               final done = _wizardStep > stepNum;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
+                child: _modernFilterPill(
+                  label: '${done ? '✓ ' : ''}${steps[i]}',
                   selected: active,
-                  selectedColor: KijaniColors.emerald,
-                  labelStyle: TextStyle(
-                    color: active ? Colors.white : KijaniColors.slate700,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 11.5,
-                  ),
-                  label: Text('${done ? '✓ ' : ''}${steps[i]}'),
-                  onSelected: (_) => setState(() => _wizardStep = stepNum),
+                  onTap: () => setState(() => _wizardStep = stepNum),
                 ),
               );
             }),
@@ -968,270 +1646,458 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(color: KijaniColors.slate200),
+            boxShadow: [
+              BoxShadow(
+                color: KijaniColors.slate900.withValues(alpha: 0.03),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ],
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_wizardStep == 1) ...[
-                TextField(
-                  controller: _pNameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Product Name *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: _pCategory,
-                  decoration: const InputDecoration(
-                    labelText: 'Category *',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: CategoryAisleStrip.categories
-                      .where((c) => c['name'] != 'All')
-                      .map((c) => DropdownMenuItem(
-                            value: c['name'] as String,
-                            child: Text(c['name'] as String),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _pCategory = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _pBrandCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Brand',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _pOriginCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Origin / Region',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _pDescCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Product Description *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                CheckboxListTile(
-                  value: _pOrganic,
-                  activeColor: KijaniColors.emerald,
-                  title: const Text('Certified 100% Organic / Naturally Grown'),
-                  onChanged: (v) => setState(() => _pOrganic = v ?? true),
-                ),
-              ] else if (_wizardStep == 2) ...[
-                TextField(
-                  controller: _pImageCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Primary Card Cover Image URL *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _pExtraImagesCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText:
-                        'Additional Slider Gallery Image URLs (comma-separated)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ] else if (_wizardStep == 3) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _pPriceCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Base Price (KES) *',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _pDiscountCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Discount % (0-90)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _pStockCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Stock Units *',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _pWeightCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Weight / Volume (e.g. 500)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SwitchListTile(
-                  value: _pFlashSale,
-                  activeColor: KijaniColors.amber,
-                  title: const Text('⚡ Feature in Today\'s Flash Sales'),
-                  onChanged: (v) => setState(() => _pFlashSale = v),
-                ),
-                if (_pFlashSale)
+          child: Material(
+            color: Colors.transparent,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_wizardStep == 1) ...[
                   TextField(
-                    controller: _pFlashEndsCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Flash Sale End Date (YYYY-MM-DD)',
-                      border: OutlineInputBorder(),
+                    controller: _pNameCtrl,
+                    decoration: _modernInput(
+                      label: 'Product Name *',
+                      hint: 'e.g. Fresh Highland Hass Avocados',
+                      icon: Icons.shopping_bag_outlined,
                     ),
                   ),
-              ] else if (_wizardStep == 4) ...[
-                TextField(
-                  controller: _pShelfLifeCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Shelf Life (Days)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _pStorageCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Storage Instructions',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ] else ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _pCalCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Calories',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: validCategories.contains(_pCategory)
+                        ? _pCategory
+                        : validCategories.first,
+                    isExpanded: true,
+                    decoration: _modernInput(
+                      label: 'Category *',
+                      icon: Icons.category_outlined,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _pProtCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Protein',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _pCarbsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Carbohydrates',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _pFatCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Total Fat',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _pVitCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Micronutrients & Vitamins',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (_wizardStep > 1)
-                    OutlinedButton(
-                      onPressed: () => setState(() => _wizardStep -= 1),
-                      child: const Text('← Previous Step'),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: KijaniColors.emerald,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () {
-                      if (_wizardStep < 5) {
-                        setState(() => _wizardStep += 1);
-                      } else {
-                        _saveWizardProduct();
-                      }
+                    items: validCategories
+                        .map((c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(
+                                c,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5),
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _pCategory = v);
                     },
-                    child: Text(
-                      _wizardStep < 5
-                          ? 'Next Step →'
-                          : (_editingProductId != null
-                              ? '✓ Save Product Changes'
-                              : '✓ Publish Product to Catalog'),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _pBrandCtrl,
+                          decoration: _modernInput(
+                            label: 'Brand',
+                            icon: Icons.verified_outlined,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _pOriginCtrl,
+                          decoration: _modernInput(
+                            label: 'Origin / Region',
+                            icon: Icons.place_outlined,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pDescCtrl,
+                    maxLines: 3,
+                    decoration: _modernInput(
+                      label: 'Product Description *',
+                      icon: Icons.description_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _pOrganic = !_pOrganic),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _pOrganic
+                            ? KijaniColors.emeraldLight
+                            : KijaniColors.slate50,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _pOrganic
+                              ? KijaniColors.emeraldBorder
+                              : KijaniColors.slate200,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _pOrganic
+                                ? Icons.check_box_rounded
+                                : Icons.check_box_outline_blank_rounded,
+                            color: _pOrganic
+                                ? KijaniColors.emerald
+                                : KijaniColors.slate500,
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Certified 100% Organic / Naturally Grown',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: KijaniColors.slate900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ] else if (_wizardStep == 2) ...[
+                  // Live Product Cover Image Preview + Device Photo Picker
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: KijaniColors.slate50,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: KijaniColors.slate200),
+                    ),
+                    child: Column(
+                      children: [
+                        KijaniSmartImage(
+                          imageUrl: _pImageCtrl.text.trim(),
+                          width: double.infinity,
+                          height: 155,
+                          fit: BoxFit.contain,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          onPressed: () async {
+                            try {
+                              final picked = await ImagePicker().pickImage(
+                                source: ImageSource.gallery,
+                                maxWidth: 900,
+                                maxHeight: 900,
+                                imageQuality: 82,
+                              );
+                              if (picked != null) {
+                                final bytes = await picked.readAsBytes();
+                                setState(() {
+                                  _pImageCtrl.text =
+                                      'data:image/jpeg;base64,${base64Encode(bytes)}';
+                                });
+                                _showToast(
+                                  '✓ Product image loaded from gallery!',
+                                );
+                              }
+                            } catch (_) {
+                              _showToast(
+                                'Could not open device photo gallery.',
+                              );
+                            }
+                          },
+                          icon: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 16,
+                          ),
+                          label: const Text(
+                            'Pick Product Image from Phone Gallery',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pImageCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: _modernInput(
+                      label: 'Primary Card Cover Image URL or Data URI *',
+                      icon: Icons.image_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pExtraImagesCtrl,
+                    maxLines: 2,
+                    decoration: _modernInput(
+                      label:
+                          'Additional Slider Gallery Image URLs (comma-separated)',
+                      icon: Icons.collections_outlined,
+                    ),
+                  ),
+                ] else if (_wizardStep == 3) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _pPriceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _modernInput(
+                            label: 'Base Price (KES) *',
+                            icon: Icons.payments_outlined,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _pDiscountCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _modernInput(
+                            label: 'Discount % (0-90)',
+                            icon: Icons.local_offer_outlined,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _pStockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _modernInput(
+                            label: 'Stock Units *',
+                            icon: Icons.inventory_2_outlined,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _pWeightCtrl,
+                          decoration: _modernInput(
+                            label: 'Weight / Volume (e.g. 500)',
+                            icon: Icons.scale_outlined,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _pFlashSale = !_pFlashSale),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _pFlashSale
+                            ? const Color(0xFFFFFBEB)
+                            : KijaniColors.slate50,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _pFlashSale
+                              ? const Color(0xFFFDE68A)
+                              : KijaniColors.slate200,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.bolt_rounded,
+                            color: _pFlashSale
+                                ? KijaniColors.amber
+                                : KijaniColors.slate500,
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Feature in Today\'s Flash Sales',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: KijaniColors.slate900,
+                              ),
+                            ),
+                          ),
+                          Switch(
+                            value: _pFlashSale,
+                            activeTrackColor: KijaniColors.amber,
+                            onChanged: (v) =>
+                                setState(() => _pFlashSale = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_pFlashSale) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _pFlashEndsCtrl,
+                      decoration: _modernInput(
+                        label: 'Flash Sale End Date (YYYY-MM-DD)',
+                        icon: Icons.event_outlined,
+                      ),
+                    ),
+                  ],
+                ] else if (_wizardStep == 4) ...[
+                  TextField(
+                    controller: _pShelfLifeCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: _modernInput(
+                      label: 'Shelf Life (Days)',
+                      icon: Icons.timer_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pStorageCtrl,
+                    decoration: _modernInput(
+                      label: 'Storage Instructions',
+                      icon: Icons.ac_unit_rounded,
+                    ),
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _pCalCtrl,
+                          decoration: _modernInput(
+                            label: 'Calories',
+                            icon: Icons.local_fire_department_outlined,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _pProtCtrl,
+                          decoration: _modernInput(
+                            label: 'Protein',
+                            icon: Icons.fitness_center_rounded,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _pCarbsCtrl,
+                          decoration: _modernInput(
+                            label: 'Carbohydrates',
+                            icon: Icons.grain_rounded,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _pFatCtrl,
+                          decoration: _modernInput(
+                            label: 'Total Fat',
+                            icon: Icons.opacity_rounded,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pVitCtrl,
+                    decoration: _modernInput(
+                      label: 'Micronutrients & Vitamins',
+                      icon: Icons.eco_outlined,
                     ),
                   ),
                 ],
-              ),
-            ],
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (_wizardStep > 1)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: () => setState(() => _wizardStep -= 1),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 15),
+                        label: const Text('Previous Step'),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: KijaniColors.emerald,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      onPressed: () {
+                        if (_wizardStep < 5) {
+                          setState(() => _wizardStep += 1);
+                        } else {
+                          _saveWizardProduct();
+                        }
+                      },
+                      icon: Icon(
+                        _wizardStep < 5
+                            ? Icons.arrow_forward_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        _wizardStep < 5
+                            ? 'Next Step'
+                            : (_editingProductId != null
+                                ? 'Save Product Changes'
+                                : 'Publish Product to Catalog'),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -1241,7 +2107,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   // ==================== 4. BULK CSV INVENTORY UPDATE (Screenshot 21) ====================
   Widget _buildCsvUpdateSection() {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       children: [
         const Text(
           'Bulk CSV Inventory Update',
@@ -1261,62 +2127,86 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            ChoiceChip(
-              label: const Text('Update Products by ID (Recommended)'),
+            _modernFilterPill(
+              label: 'Update Products by ID (Recommended)',
               selected: _csvMode == 'UPDATE',
-              onSelected: (_) => setState(() => _csvMode = 'UPDATE'),
+              onTap: () => setState(() => _csvMode = 'UPDATE'),
             ),
-            ChoiceChip(
-              label: const Text('Replace Entire Catalog'),
+            _modernFilterPill(
+              label: 'Replace Entire Catalog',
               selected: _csvMode == 'REPLACE',
-              onSelected: (_) => setState(() => _csvMode = 'REPLACE'),
+              onTap: () => setState(() => _csvMode = 'REPLACE'),
             ),
           ],
         ),
         const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: () async {
-            final res = await FilePicker.platform.pickFiles(
-              type: FileType.custom,
-              allowedExtensions: ['csv'],
-              withData: true,
-            );
-            if (res != null && res.files.single.bytes != null) {
-              _csvTextCtrl.text = utf8.decode(res.files.single.bytes!);
-            }
-          },
-          icon: const Icon(Icons.upload_file_rounded),
-          label: const Text('Select a CSV Spreadsheet (.csv)'),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _csvTextCtrl,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            hintText:
-                'product_id,name,price,image,weight,measurement,category,stock\nFM-01,Fresh Organic Sukuma Wiki (Kale),45,https://www.themealdb.com/images/ingredients/Kale.png,500,g,Fruits and Vegetables,120',
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: KijaniColors.slate200),
           ),
-        ),
-        const SizedBox(height: 12),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: KijaniColors.emerald,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: () async {
+                  final res = await FilePicker.platform.pickFiles(
+                    type: FileType.custom,
+                    allowedExtensions: ['csv'],
+                    withData: true,
+                  );
+                  if (res != null && res.files.single.bytes != null) {
+                    _csvTextCtrl.text = utf8.decode(res.files.single.bytes!);
+                  }
+                },
+                icon: const Icon(Icons.upload_file_rounded),
+                label: const Text('Select a CSV Spreadsheet (.csv)'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _csvTextCtrl,
+                maxLines: 6,
+                decoration: _modernInput(
+                  label: 'CSV Content',
+                  hint:
+                      'product_id,name,price,image,weight,measurement,category,stock\nFM-01,Fresh Organic Sukuma Wiki (Kale),45,https://www.themealdb.com/images/ingredients/Kale.png,500,g,Fruits and Vegetables,120',
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: KijaniColors.emerald,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                onPressed: () async {
+                  if (_csvTextCtrl.text.trim().isEmpty) return;
+                  await ApiClient.instance.dio.patch(
+                    ApiEndpoints.productsBase,
+                    data: {'csv': _csvTextCtrl.text.trim(), 'mode': _csvMode},
+                  );
+                  _showToast('✓ Bulk CSV database update applied!');
+                  _fetchAllAdminData();
+                },
+                icon: const Icon(Icons.publish_rounded, size: 18),
+                label: const Text(
+                  'Apply Bulk CSV Update',
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
           ),
-          onPressed: () async {
-            if (_csvTextCtrl.text.trim().isEmpty) return;
-            await ApiClient.instance.dio.patch(
-              ApiEndpoints.productsBase,
-              data: {'csv': _csvTextCtrl.text.trim(), 'mode': _csvMode},
-            );
-            _showToast('✓ Bulk CSV database update applied!');
-            _fetchAllAdminData();
-          },
-          child: const Text('Apply Bulk CSV Update'),
         ),
       ],
     );
@@ -1333,7 +2223,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     }).toList();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       children: [
         const Text(
           'All Customer Orders & Status Manager',
@@ -1343,66 +2233,142 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
             color: KijaniColors.slate900,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         TextField(
           onChanged: (v) => setState(() => _orderSearch = v),
-          decoration: InputDecoration(
-            hintText: 'Search by 6-char Order ID (#BGOX5U), customer, email...',
-            prefixIcon: const Icon(Icons.search),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+          decoration: _modernInput(
+            label: 'Search Orders',
+            hint: 'Search by 6-char Order ID (#BGOX5U), customer, email...',
+            icon: Icons.search_rounded,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         ...filtered.map((ord) {
           final oid = (ord['order_id'] ?? '').toString();
           final currentStatus = (ord['status'] ?? 'CREATED').toString();
+          final meta = OrderStatusMeta.fromCode(currentStatus);
           final total = (ord['total'] as num?)?.toDouble() ?? 0;
+          final isPickup =
+              ord['address']?['delivery_method'] == 'PICKUP_STATION';
+          final customerName =
+              '${ord['name']?['first'] ?? ''} ${ord['name']?['last'] ?? ''}'
+                  .trim();
 
           return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: KijaniColors.slate200),
+              boxShadow: [
+                BoxShadow(
+                  color: KijaniColors.slate900.withValues(alpha: 0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: KijaniColors.emeraldLight,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '#$oid',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: KijaniColors.emeraldDark,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '#$oid • ${ord['name']?['first'] ?? ''} ${ord['name']?['last'] ?? ''}',
+                        customerName.isEmpty ? 'Customer' : customerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: 15,
                           fontWeight: FontWeight.w900,
+                          color: KijaniColors.slate900,
                         ),
                       ),
                     ),
                     Text(
                       '${PricingUtils.formatKES(total)} KES',
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w900,
-                        color: KijaniColors.emerald,
+                        color: KijaniColors.emeraldDark,
                       ),
                     ),
                   ],
                 ),
-                Text(
-                  '${ord['email'] ?? ''} • ${ord['address']?['delivery_method'] == 'PICKUP_STATION' ? '🏪 Pickup' : '🚚 Doorstep'}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: KijaniColors.slate500,
-                  ),
-                ),
                 const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      (ord['email'] ?? '').toString(),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: KijaniColors.slate500,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: KijaniColors.slate50,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: KijaniColors.slate200),
+                      ),
+                      child: Text(
+                        isPickup ? '🏪 Pickup Hub' : '🚚 Doorstep',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: KijaniColors.slate700,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: meta.bgColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        meta.label,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: meta.textColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -1411,10 +2377,12 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                                 .contains(currentStatus)
                             ? currentStatus
                             : 'CREATED',
+                        isExpanded: true,
                         isDense: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Quick Status Update',
-                          border: OutlineInputBorder(),
+                        decoration: _modernInput(
+                          label: 'Quick Status Update',
+                          icon: Icons.sync_alt_rounded,
+                          isDense: true,
                         ),
                         items: OrderStatusMeta.allFilterStatuses
                             .where((s) => s != 'ALL')
@@ -1422,7 +2390,12 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                                   value: s,
                                   child: Text(
                                     OrderStatusMeta.fromCode(s).label,
-                                    style: const TextStyle(fontSize: 12),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ))
                             .toList(),
@@ -1440,9 +2413,29 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    OutlinedButton(
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: KijaniColors.emeraldDark,
+                        side: const BorderSide(
+                          color: KijaniColors.emeraldBorder,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
                       onPressed: () => widget.onOpenOrderReceipt(oid),
-                      child: const Text('View & PDF'),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 15),
+                      label: const Text(
+                        'Receipt',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1457,7 +2450,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   // ==================== 6. ALL SHIPMENTS & EXPRESS DISPATCHES (Screenshots 16 & 17) ====================
   Widget _buildShipmentsSection() {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       children: [
         const Text(
           'All Shipments & Express Dispatches',
@@ -1471,68 +2464,144 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
         ..._shipments.map((sh) {
           final oid = (sh['order_id'] ?? '').toString();
           final currentStatus = (sh['status'] ?? 'CREATED').toString();
+          final meta = OrderStatusMeta.fromCode(currentStatus);
+          final area = (sh['address']?['area'] ?? '').toString().trim();
+          final city = (sh['address']?['city'] ?? 'Nairobi').toString().trim();
+          final locationLabel =
+              [if (area.isNotEmpty) area, if (city.isNotEmpty) city]
+                  .join(', ');
+
           return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: KijaniColors.slate200),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Shipment #$oid',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      Text(
-                        '${sh['address']?['area'] ?? ''}, ${sh['address']?['city'] ?? 'Nairobi'}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: KijaniColors.slate500,
-                        ),
-                      ),
-                    ],
-                  ),
+              boxShadow: [
+                BoxShadow(
+                  color: KijaniColors.slate900.withValues(alpha: 0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
                 ),
-                SizedBox(
-                  width: 175,
-                  child: DropdownButtonFormField<String>(
-                    value: OrderStatusMeta.allFilterStatuses
-                            .contains(currentStatus)
-                        ? currentStatus
-                        : 'CREATED',
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: KijaniColors.emeraldLight,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.local_shipping_rounded,
+                        color: KijaniColors.emeraldDark,
+                        size: 20,
+                      ),
                     ),
-                    items: OrderStatusMeta.allFilterStatuses
-                        .where((s) => s != 'ALL')
-                        .map((s) => DropdownMenuItem(
-                              value: s,
-                              child: Text(
-                                OrderStatusMeta.fromCode(s).label,
-                                style: const TextStyle(fontSize: 11.5),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Shipment #$oid',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: KijaniColors.slate900,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on_outlined,
+                                size: 13,
+                                color: KijaniColors.slate500,
                               ),
-                            ))
-                        .toList(),
-                    onChanged: (nextStatus) async {
-                      if (nextStatus == null) return;
-                      await ApiClient.instance.dio.patch(
-                        ApiEndpoints.shipmentById(oid),
-                        data: {'status': nextStatus},
-                      );
-                      _showToast('✓ Shipment #$oid updated to $nextStatus!');
-                      _fetchAllAdminData();
-                    },
+                              const SizedBox(width: 3),
+                              Expanded(
+                                child: Text(
+                                  locationLabel.isEmpty
+                                      ? 'Nairobi Express Zone'
+                                      : locationLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: KijaniColors.slate500,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: meta.bgColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        meta.label,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: meta.textColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: OrderStatusMeta.allFilterStatuses
+                          .contains(currentStatus)
+                      ? currentStatus
+                      : 'CREATED',
+                  isExpanded: true,
+                  isDense: true,
+                  decoration: _modernInput(
+                    label: 'Update Dispatch Status',
+                    icon: Icons.route_outlined,
+                    isDense: true,
                   ),
+                  items: OrderStatusMeta.allFilterStatuses
+                      .where((s) => s != 'ALL')
+                      .map((s) => DropdownMenuItem(
+                            value: s,
+                            child: Text(
+                              OrderStatusMeta.fromCode(s).label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (nextStatus) async {
+                    if (nextStatus == null) return;
+                    await ApiClient.instance.dio.patch(
+                      ApiEndpoints.shipmentById(oid),
+                      data: {'status': nextStatus},
+                    );
+                    _showToast('✓ Shipment #$oid updated to $nextStatus!');
+                    _fetchAllAdminData();
+                  },
                 ),
               ],
             ),
@@ -1545,7 +2614,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   // ==================== 7. MANAGE PICKUP STATIONS WITH GPS & GOOGLE MAPS (Screenshot 18) ====================
   Widget _buildPickupStationsSection() {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       children: [
         const Text(
           'Manage Pickup Stations',
@@ -1557,53 +2626,86 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
         ),
         const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(color: KijaniColors.slate200),
+            boxShadow: [
+              BoxShadow(
+                color: KijaniColors.slate900.withValues(alpha: 0.03),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Add New Pickup Station',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Add New Pickup Station',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                        color: KijaniColors.slate900,
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: KijaniColors.emeraldDark,
+                      side: const BorderSide(
+                        color: KijaniColors.emeraldBorder,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () async {
+                      try {
+                        final pos = await Geolocator.getCurrentPosition();
+                        setState(() {
+                          _stLatCtrl.text = pos.latitude.toStringAsFixed(4);
+                          _stLngCtrl.text = pos.longitude.toStringAsFixed(4);
+                        });
+                        _showToast('✓ Pinned current GPS coordinates!');
+                      } catch (_) {
+                        _showToast('Using default Nairobi GPS coordinates.');
+                      }
+                    },
+                    icon: const Icon(Icons.my_location_rounded, size: 15),
+                    label: const Text(
+                      'Use Current GPS',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  try {
-                    final pos = await Geolocator.getCurrentPosition();
-                    setState(() {
-                      _stLatCtrl.text = pos.latitude.toStringAsFixed(4);
-                      _stLngCtrl.text = pos.longitude.toStringAsFixed(4);
-                    });
-                    _showToast('✓ Pinned current GPS coordinates!');
-                  } catch (_) {
-                    _showToast('Using default Nairobi GPS coordinates.');
-                  }
-                },
-                icon: const Icon(Icons.my_location_rounded, size: 16),
-                label: const Text('Use My Current GPS'),
-              ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               TextField(
                 controller: _stNameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Pickup Station Name *',
-                  border: OutlineInputBorder(),
+                decoration: _modernInput(
+                  label: 'Pickup Station Name *',
+                  hint: 'e.g. KijaniMart Westlands Hub',
+                  icon: Icons.store_mall_directory_outlined,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _stCityCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'City *',
-                        border: OutlineInputBorder(),
+                      decoration: _modernInput(
+                        label: 'City *',
+                        icon: Icons.location_city_outlined,
                       ),
                     ),
                   ),
@@ -1611,31 +2713,31 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                   Expanded(
                     child: TextField(
                       controller: _stAreaCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Area / Estate *',
-                        border: OutlineInputBorder(),
+                      decoration: _modernInput(
+                        label: 'Area / Estate *',
+                        icon: Icons.map_outlined,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _stAddressCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Street / Building Address *',
-                  border: OutlineInputBorder(),
+                decoration: _modernInput(
+                  label: 'Street / Building Address *',
+                  icon: Icons.signpost_outlined,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _stLandmarkCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Landmark',
-                        border: OutlineInputBorder(),
+                      decoration: _modernInput(
+                        label: 'Landmark',
+                        icon: Icons.place_outlined,
                       ),
                     ),
                   ),
@@ -1643,19 +2745,25 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                   Expanded(
                     child: TextField(
                       controller: _stPhoneCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Contact Phone',
-                        border: OutlineInputBorder(),
+                      keyboardType: TextInputType.phone,
+                      decoration: _modernInput(
+                        label: 'Contact Phone',
+                        icon: Icons.phone_outlined,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              ElevatedButton(
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: KijaniColors.emerald,
                   foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                 ),
                 onPressed: () async {
                   if (_stNameCtrl.text.trim().isEmpty) return;
@@ -1677,39 +2785,89 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                   _showToast('✓ Pickup Station added!');
                   _fetchAllAdminData();
                 },
-                child: const Text('Save Pickup Station'),
+                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                label: const Text(
+                  'Save Pickup Station',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         ..._pickupStations.map((st) {
           final id = (st['station_id'] ?? st['_id'] ?? '').toString();
+          final addr = (st['address'] ?? '').toString().trim();
+          final landmark = (st['landmark'] ?? '').toString().trim();
+          final area = (st['area'] ?? '').toString().trim();
+          final detailsParts = [
+            if (addr.isNotEmpty) addr,
+            if (landmark.isNotEmpty) landmark,
+            if (area.isNotEmpty) '($area)',
+          ];
           return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: KijaniColors.slate200),
+              boxShadow: [
+                BoxShadow(
+                  color: KijaniColors.slate900.withValues(alpha: 0.03),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  (st['name'] ?? '').toString(),
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w900,
-                  ),
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: KijaniColors.emeraldLight,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        color: KijaniColors.emeraldDark,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (st['name'] ?? '').toString(),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: KijaniColors.slate900,
+                            ),
+                          ),
+                          if (detailsParts.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              detailsParts.join(' • '),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: KijaniColors.slate500,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  '${st['address'] ?? ''} • ${st['landmark'] ?? ''} (${st['area'] ?? ''})',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: KijaniColors.slate700,
-                  ),
-                ),
+                const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1774,14 +2932,10 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
         const SizedBox(height: 10),
         TextField(
           onChanged: (v) => setState(() => _sellerSearch = v),
-          decoration: InputDecoration(
-            hintText: 'Search sellers by store name, owner, email...',
-            prefixIcon: const Icon(Icons.search),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+          decoration: _modernInput(
+            label: 'Search Sellers',
+            hint: 'Search sellers by store name, owner, email...',
+            icon: Icons.search_rounded,
           ),
         ),
         const SizedBox(height: 12),
@@ -1797,6 +2951,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                 ? s['seller_profile'] as Map
                 : <String, dynamic>{};
             final status = (sp['status'] ?? s['status'] ?? 'PENDING').toString();
+            final storeName =
+                (sp['store_name'] ?? s['store_name'] ?? 'Seller Store')
+                    .toString();
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
@@ -1807,23 +2964,58 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               ),
               child: Row(
                 children: [
+                  KijaniAvatar(
+                    avatarUrl: (s['avatar'] ?? sp['logo'])?.toString(),
+                    fallbackName: storeName,
+                    radius: 22,
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          (sp['store_name'] ?? s['store_name'] ?? 'Seller Store')
-                              .toString(),
+                          storeName,
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w900,
+                            color: KijaniColors.slate900,
                           ),
                         ),
                         Text(
-                          '${s['first_name'] ?? ''} ${s['last_name'] ?? ''} (${s['email'] ?? ''}) • Status: $status',
+                          '${s['first_name'] ?? ''} ${s['last_name'] ?? ''} (${s['email'] ?? ''})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             color: KijaniColors.slate500,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: status == 'APPROVED'
+                                ? KijaniColors.emeraldLight
+                                : (status == 'REJECTED'
+                                    ? const Color(0xFFFEE2E2)
+                                    : const Color(0xFFFEF3C7)),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            status,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: status == 'APPROVED'
+                                  ? KijaniColors.emeraldDark
+                                  : (status == 'REJECTED'
+                                      ? KijaniColors.danger
+                                      : const Color(0xFFB45309)),
+                            ),
                           ),
                         ),
                       ],
@@ -1904,20 +3096,18 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
         const SizedBox(height: 10),
         TextField(
           onChanged: (v) => setState(() => _userSearch = v),
-          decoration: InputDecoration(
-            hintText: 'Search users by name or email...',
-            prefixIcon: const Icon(Icons.search),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
+          decoration: _modernInput(
+            label: 'Search Users',
+            hint: 'Search users by name or email...',
+            icon: Icons.search_rounded,
           ),
         ),
         const SizedBox(height: 12),
         ...filtered.map((u) {
           final uid = (u['_id'] ?? '').toString();
           final role = (u['role'] ?? 'USER').toString();
+          final fullName =
+              '${u['first_name'] ?? ''} ${u['last_name'] ?? ''}'.trim();
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(14),
@@ -1928,15 +3118,24 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
             ),
             child: Row(
               children: [
+                KijaniAvatar(
+                  avatarUrl: u['avatar']?.toString(),
+                  fallbackName: fullName.isEmpty
+                      ? (u['email'] ?? 'U').toString()
+                      : fullName,
+                  radius: 22,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${u['first_name'] ?? ''} ${u['last_name'] ?? ''} ($role)',
+                        '${fullName.isEmpty ? 'KijaniMart User' : fullName} ($role)',
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w900,
+                          color: KijaniColors.slate900,
                         ),
                       ),
                       Text(
@@ -2058,15 +3257,15 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            ChoiceChip(
-              label: Text('Trashed Products (${trashedProducts.length}) — 30d'),
+            _modernFilterPill(
+              label: 'Trashed Products (${trashedProducts.length}) — 30d',
               selected: _trashTab == 'products',
-              onSelected: (_) => setState(() => _trashTab = 'products'),
+              onTap: () => setState(() => _trashTab = 'products'),
             ),
-            ChoiceChip(
-              label: Text('Suspended Users • GDPR (${trashedUsers.length}) — 365d'),
+            _modernFilterPill(
+              label: 'Suspended Users • GDPR (${trashedUsers.length}) — 365d',
               selected: _trashTab == 'users',
-              onSelected: (_) => setState(() => _trashTab = 'users'),
+              onTap: () => setState(() => _trashTab = 'users'),
             ),
           ],
         ),
@@ -2085,6 +3284,13 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               ),
               child: Row(
                 children: [
+                  KijaniSmartImage(
+                    imageUrl: (p['image'] ?? '').toString(),
+                    width: 52,
+                    height: 52,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2146,6 +3352,13 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               ),
               child: Row(
                 children: [
+                  KijaniAvatar(
+                    avatarUrl: u['avatar']?.toString(),
+                    fallbackName:
+                        '${u['first_name'] ?? ''} ${u['last_name'] ?? ''}',
+                    radius: 20,
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2229,9 +3442,10 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               TextField(
                 controller: _newLogDetailsCtrl,
                 maxLines: 2,
-                decoration: const InputDecoration(
-                  hintText: 'Describe the operational event or audit check...',
-                  border: OutlineInputBorder(),
+                decoration: _modernInput(
+                  label: 'Operational Event / Audit Note',
+                  hint: 'Describe the operational event or audit check...',
+                  icon: Icons.edit_note_rounded,
                 ),
               ),
               const SizedBox(height: 8),
@@ -2323,24 +3537,115 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     );
   }
 
+  Widget _buildModalSpecRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: KijaniColors.slate500,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: KijaniColors.slate900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showProductViewModal(Map<String, dynamic> prod) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text((prod['name'] ?? '').toString()),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Category: ${prod['category']}'),
-              Text('SKU: ${prod['sku'] ?? prod['product_id']}'),
-              Text('Price: ${PricingUtils.formatKES(prod['price'] as num?)} KES'),
-              Text('Discount: ${prod['discount'] ?? 0}%'),
-              Text('Stock: ${prod['stock']} units'),
-              Text('Origin: ${prod['origin'] ?? 'Kenyan Highlands'}'),
-              const SizedBox(height: 8),
-              Text((prod['description'] ?? '').toString()),
-            ],
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+        ),
+        title: Text(
+          (prod['name'] ?? '').toString(),
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w900,
+            color: KijaniColors.slate900,
+          ),
+        ),
+        content: SizedBox(
+          width: 310,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: KijaniColors.slate200),
+                  ),
+                  child: KijaniSmartImage(
+                    imageUrl: (prod['image'] ?? '').toString(),
+                    width: 280,
+                    height: 160,
+                    fit: BoxFit.contain,
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _buildModalSpecRow(
+                  'Category',
+                  (prod['category'] ?? 'Groceries').toString(),
+                ),
+                _buildModalSpecRow(
+                  'SKU / ID',
+                  (prod['sku'] ?? prod['product_id'] ?? '').toString(),
+                ),
+                _buildModalSpecRow(
+                  'Price',
+                  '${PricingUtils.formatKES(prod['price'] as num?)} KES (-${prod['discount'] ?? 0}%)',
+                ),
+                _buildModalSpecRow(
+                  'Stock',
+                  '${prod['stock'] ?? 0} units (${prod['weight'] ?? '500'}${prod['measurement'] ?? 'g'})',
+                ),
+                _buildModalSpecRow(
+                  'Origin',
+                  (prod['origin'] ?? 'Kenyan Highlands').toString(),
+                ),
+                if ((prod['description'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: KijaniColors.slate50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: KijaniColors.slate200),
+                    ),
+                    child: Text(
+                      (prod['description'] ?? '').toString(),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: KijaniColors.slate700,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
         actions: [
@@ -2348,16 +3653,20 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
           ),
-          ElevatedButton(
+          ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: KijaniColors.emerald,
               foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
             ),
             onPressed: () {
               Navigator.pop(ctx);
               _openEditWizard(prod);
             },
-            child: const Text('Open Full 5-Step Edit'),
+            icon: const Icon(Icons.edit_note_rounded, size: 16),
+            label: const Text('Full 5-Step Edit'),
           ),
         ],
       ),
@@ -2377,31 +3686,71 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => AlertDialog(
-          title: Text('Quick Edit: ${prod['name']}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Price (KES)'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          title: Text(
+            'Quick Edit: ${prod['name']}',
+            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
+          ),
+          content: SizedBox(
+            width: 310,
+            child: Material(
+              color: Colors.transparent,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    KijaniSmartImage(
+                      imageUrl: (prod['image'] ?? '').toString(),
+                      width: 280,
+                      height: 110,
+                      fit: BoxFit.contain,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: priceCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: _modernInput(
+                        label: 'Price (KES)',
+                        icon: Icons.payments_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: discCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: _modernInput(
+                        label: 'Discount %',
+                        icon: Icons.local_offer_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: stockCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: _modernInput(
+                        label: 'Stock Units',
+                        icon: Icons.inventory_2_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      value: flash,
+                      title: const Text(
+                        'Flash Sale',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      onChanged: (v) => setModalState(() => flash = v),
+                    ),
+                  ],
+                ),
               ),
-              TextField(
-                controller: discCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Discount %'),
-              ),
-              TextField(
-                controller: stockCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Stock Units'),
-              ),
-              SwitchListTile(
-                value: flash,
-                title: const Text('Flash Sale'),
-                onChanged: (v) => setModalState(() => flash = v),
-              ),
-            ],
+            ),
           ),
           actions: [
             TextButton(

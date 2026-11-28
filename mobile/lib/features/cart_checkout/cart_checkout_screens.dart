@@ -168,19 +168,16 @@ class CartScreen extends StatelessWidget {
                 child: Row(
                   children: [
                     Container(
-                      width: 64,
-                      height: 64,
-                      padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: KijaniColors.slate50,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: KijaniColors.slate200),
                       ),
-                      child: image.isNotEmpty
-                          ? Image.network(image, fit: BoxFit.contain)
-                          : const Icon(
-                              Icons.shopping_basket_outlined,
-                              color: KijaniColors.emerald,
-                            ),
+                      child: KijaniSmartImage(
+                        imageUrl: image,
+                        width: 68,
+                        height: 68,
+                        borderRadius: BorderRadius.circular(13),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -286,6 +283,40 @@ class CartScreen extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 10.5,
                             color: KijaniColors.slate500,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        InkWell(
+                          onTap: () => onUpdateCartQty(item, 0),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEE2E2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 13,
+                                  color: KijaniColors.danger,
+                                ),
+                                SizedBox(width: 3),
+                                Text(
+                                  'Remove',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: KijaniColors.danger,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

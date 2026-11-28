@@ -77,38 +77,39 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
     final session = AuthSessionManager.instance.customerSession;
     if (session == null) return;
 
-    try {
-      final results = await Future.wait([
-        ApiClient.instance.dio.get(ApiEndpoints.profile),
-        ApiClient.instance.dio.get(ApiEndpoints.cart),
-        ApiClient.instance.dio.get(
-          ApiEndpoints.notifications(
-            scope: session.isAdmin ? 'all' : 'mine',
-            limit: 40,
-          ),
-        ),
-      ]);
-
-      if (results[0].data is Map && results[0].data['user'] is Map) {
+    // Fetch each resource independently so one failure never blocks avatar/profile hydration
+    ApiClient.instance.dio.get(ApiEndpoints.profile).then((res) async {
+      if (res.data is Map && res.data['user'] is Map) {
         await AuthSessionManager.instance.updateUserFields(
-          Map<String, dynamic>.from(results[0].data['user'] as Map),
+          Map<String, dynamic>.from(res.data['user'] as Map),
         );
       }
-      if (results[1].data is Map && results[1].data['cart'] is List) {
-        final serverCart = (results[1].data['cart'] as List)
+    }).catchError((_) {});
+
+    ApiClient.instance.dio.get(ApiEndpoints.cart).then((res) async {
+      if (res.data is Map && res.data['cart'] is List) {
+        final serverCart = (res.data['cart'] as List)
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
         await AuthSessionManager.instance.setCart(serverCart);
       }
-      if (results[2].data is Map) {
-        final notifs = results[2].data as Map;
-        if (mounted) {
-          setState(() {
-            _unreadNotifs = (notifs['unread_count'] as num?)?.toInt() ?? 0;
-          });
-        }
+    }).catchError((_) {});
+
+    ApiClient.instance.dio
+        .get(
+      ApiEndpoints.notifications(
+        scope: session.isAdmin ? 'all' : 'mine',
+        limit: 40,
+      ),
+    )
+        .then((res) {
+      if (res.data is Map && mounted) {
+        final notifs = res.data as Map;
+        setState(() {
+          _unreadNotifs = (notifs['unread_count'] as num?)?.toInt() ?? 0;
+        });
       }
-    } catch (_) {}
+    }).catchError((_) {});
   }
 
   Future<void> _toggleWishlist(Map<String, dynamic> product) async {
@@ -554,6 +555,9 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
                         icon: Icons.person_outline_rounded,
                         activeIcon: Icons.person_rounded,
                         label: session != null ? session.firstName : 'Sign In',
+                        showAvatar: session != null,
+                        avatarUrl: session?.user['avatar']?.toString(),
+                        avatarFallbackName: session?.fullName,
                       ),
                     ],
                   ),
@@ -600,7 +604,10 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         if (session == null) {
           return AuthScreen(
             initialMessage: 'Please sign in to access your shopping cart.',
-            onAuthenticated: () => setState(() => _activeView = 'cart'),
+            onAuthenticated: () {
+              _hydrateBackgroundProfileCartAndNotifs();
+              setState(() => _activeView = 'cart');
+            },
           );
         }
         return CartScreen(
@@ -628,7 +635,10 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         if (session == null) {
           return AuthScreen(
             initialMessage: 'Please sign in to track your orders & shipments.',
-            onAuthenticated: () => setState(() => _activeView = 'orders'),
+            onAuthenticated: () {
+              _hydrateBackgroundProfileCartAndNotifs();
+              setState(() => _activeView = 'orders');
+            },
           );
         }
         return OrdersShipmentsHubScreen(
@@ -657,7 +667,10 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         if (session == null) {
           return AuthScreen(
             initialMessage: 'Please sign in to view your saved wishlist.',
-            onAuthenticated: () => setState(() => _activeView = 'wishlist'),
+            onAuthenticated: () {
+              _hydrateBackgroundProfileCartAndNotifs();
+              setState(() => _activeView = 'wishlist');
+            },
           );
         }
         return WishlistScreen(
@@ -676,7 +689,10 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
       case 'profile':
         if (session == null) {
           return AuthScreen(
-            onAuthenticated: () => setState(() => _activeView = 'profile'),
+            onAuthenticated: () {
+              _hydrateBackgroundProfileCartAndNotifs();
+              setState(() => _activeView = 'profile');
+            },
           );
         }
         return ProfileScreen(

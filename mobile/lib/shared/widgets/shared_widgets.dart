@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -5,6 +7,274 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/auth_session_manager.dart';
 import '../../core/utils/app_utils.dart';
+
+/// Universal Smart Image Widget supporting:
+/// 1. Base64 Data URIs (`data:image/jpeg;base64,...`, `data:image/png;base64,...`)
+/// 2. HTTP / HTTPS Network URLs (`https://res.cloudinary.com/...`, `https://www.themealdb.com/...`)
+/// 3. Local Bundled Assets (`assets/images/...`)
+class KijaniSmartImage extends StatelessWidget {
+  final String imageUrl;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final BorderRadius? borderRadius;
+  final IconData fallbackIcon;
+  final double fallbackIconSize;
+  final Color backgroundColor;
+
+  const KijaniSmartImage({
+    super.key,
+    required this.imageUrl,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.borderRadius,
+    this.fallbackIcon = Icons.shopping_basket_outlined,
+    this.fallbackIconSize = 28,
+    this.backgroundColor = const Color(0xFFF1F5F9),
+  });
+
+  static final Map<String, Uint8List> _base64Cache = {};
+
+  static Uint8List? _decodeDataUri(String uri) {
+    final cached = _base64Cache[uri];
+    if (cached != null) return cached;
+    try {
+      final commaIdx = uri.indexOf(',');
+      final raw = commaIdx >= 0 ? uri.substring(commaIdx + 1) : uri;
+      final cleaned = raw.replaceAll(RegExp(r'\s+'), '');
+      final bytes = base64Decode(cleaned);
+      if (_base64Cache.length > 60) {
+        _base64Cache.clear();
+      }
+      _base64Cache[uri] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  double? get _finiteWidth =>
+      (width != null && width!.isFinite) ? width : null;
+  double? get _finiteHeight =>
+      (height != null && height!.isFinite) ? height : null;
+
+  Widget _buildFallback() {
+    return Container(
+      width: _finiteWidth,
+      height: _finiteHeight,
+      color: backgroundColor,
+      alignment: Alignment.center,
+      child: Icon(
+        fallbackIcon,
+        size: fallbackIconSize,
+        color: KijaniColors.emerald,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = imageUrl.trim();
+    final w = _finiteWidth;
+    final h = _finiteHeight;
+    Widget child;
+
+    if (trimmed.isEmpty) {
+      child = _buildFallback();
+    } else if (trimmed.startsWith('data:image')) {
+      final bytes = _decodeDataUri(trimmed);
+      if (bytes != null && bytes.isNotEmpty) {
+        child = Image.memory(
+          bytes,
+          width: w,
+          height: h,
+          fit: fit,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => _buildFallback(),
+        );
+      } else {
+        child = _buildFallback();
+      }
+    } else if (trimmed.startsWith('assets/')) {
+      child = Image.asset(
+        trimmed,
+        width: w,
+        height: h,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _buildFallback(),
+      );
+    } else {
+      child = Image.network(
+        trimmed,
+        width: w,
+        height: h,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _buildFallback(),
+      );
+    }
+
+    final wrapped = Container(
+      width: w,
+      height: h,
+      alignment: w == null ? Alignment.center : null,
+      color: backgroundColor,
+      child: child,
+    );
+
+    if (borderRadius != null) {
+      return ClipRRect(
+        borderRadius: borderRadius!,
+        child: wrapped,
+      );
+    }
+    return wrapped;
+  }
+}
+
+/// User / Store Avatar Widget supporting both `data:image/...;base64,...` and `http(s)://` URLs
+/// with an optional floating camera upload badge.
+class KijaniAvatar extends StatelessWidget {
+  final String? avatarUrl;
+  final String fallbackName;
+  final double radius;
+  final Color ringColor;
+  final double ringWidth;
+  final VoidCallback? onEditTap;
+
+  const KijaniAvatar({
+    super.key,
+    required this.avatarUrl,
+    required this.fallbackName,
+    this.radius = 34,
+    this.ringColor = Colors.white,
+    this.ringWidth = 2.5,
+    this.onEditTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = (avatarUrl ?? '').trim();
+    final initial = fallbackName.trim().isNotEmpty
+        ? fallbackName.trim().characters.first.toUpperCase()
+        : 'K';
+    final diameter = radius * 2;
+
+    Widget buildMonogram() {
+      return Container(
+        width: diameter,
+        height: diameter,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF10B981),
+              Color(0xFF047857),
+            ],
+          ),
+        ),
+        child: Text(
+          initial,
+          style: TextStyle(
+            fontSize: radius * 0.78,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+          ),
+        ),
+      );
+    }
+
+    Widget avatarContent;
+    if (url.isNotEmpty) {
+      if (url.startsWith('data:image')) {
+        final bytes = KijaniSmartImage._decodeDataUri(url);
+        if (bytes != null && bytes.isNotEmpty) {
+          avatarContent = Image.memory(
+            bytes,
+            width: diameter,
+            height: diameter,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, __, ___) => buildMonogram(),
+          );
+        } else {
+          avatarContent = buildMonogram();
+        }
+      } else {
+        avatarContent = Image.network(
+          url,
+          width: diameter,
+          height: diameter,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => buildMonogram(),
+        );
+      }
+    } else {
+      avatarContent = buildMonogram();
+    }
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          width: diameter + ringWidth * 2,
+          height: diameter + ringWidth * 2,
+          padding: EdgeInsets.all(ringWidth),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: ringColor,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.14),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipOval(
+            child: SizedBox(
+              width: diameter,
+              height: diameter,
+              child: avatarContent,
+            ),
+          ),
+        ),
+        if (onEditTap != null)
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: GestureDetector(
+              onTap: onEditTap,
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: KijaniColors.emerald,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.18),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.camera_alt_rounded,
+                  size: 14,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 class KijaniColors {
   static const Color emerald = Color(0xFF059669);
@@ -282,29 +552,12 @@ class ProductCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Container(
-                      color: const Color(0xFFF1F5F9),
-                      child: image.isNotEmpty
-                          ? Image.network(
-                              image,
-                              fit: BoxFit.cover,
-                              width: double.infinity,
-                              height: double.infinity,
-                              errorBuilder: (_, __, ___) => const Center(
-                                child: Icon(
-                                  Icons.shopping_basket_outlined,
-                                  size: 46,
-                                  color: KijaniColors.emerald,
-                                ),
-                              ),
-                            )
-                          : const Center(
-                              child: Icon(
-                                Icons.shopping_basket_outlined,
-                                size: 46,
-                                color: KijaniColors.emerald,
-                              ),
-                            ),
+                    KijaniSmartImage(
+                      imageUrl: image,
+                      width: double.infinity,
+                      height: double.infinity,
+                      fit: BoxFit.cover,
+                      fallbackIconSize: 46,
                     ),
                     Positioned(
                       top: 8,
@@ -1017,11 +1270,17 @@ class KijaniDockItem {
   final IconData icon;
   final IconData activeIcon;
   final String label;
+  final bool showAvatar;
+  final String? avatarUrl;
+  final String? avatarFallbackName;
 
   const KijaniDockItem({
     required this.icon,
     required this.activeIcon,
     required this.label,
+    this.showAvatar = false,
+    this.avatarUrl,
+    this.avatarFallbackName,
   });
 }
 
@@ -1221,23 +1480,45 @@ class KijaniFloatingCenterDock extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            padding: EdgeInsets.symmetric(
-              horizontal: active ? 14 : 8,
-              vertical: 5,
+          if (item.showAvatar)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.symmetric(
+                horizontal: active ? 10 : 4,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: active ? KijaniColors.emeraldLight : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: KijaniAvatar(
+                avatarUrl: item.avatarUrl,
+                fallbackName: item.avatarFallbackName ?? item.label,
+                radius: 13,
+                ringColor:
+                    active ? KijaniColors.emerald : KijaniColors.emeraldBorder,
+                ringWidth: active ? 2.0 : 1.5,
+              ),
+            )
+          else
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.symmetric(
+                horizontal: active ? 14 : 8,
+                vertical: 5,
+              ),
+              decoration: BoxDecoration(
+                color: active ? KijaniColors.emeraldLight : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Icon(
+                active ? item.activeIcon : item.icon,
+                size: 22,
+                color: active ? KijaniColors.emerald : KijaniColors.slate500,
+              ),
             ),
-            decoration: BoxDecoration(
-              color: active ? KijaniColors.emeraldLight : Colors.transparent,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Icon(
-              active ? item.activeIcon : item.icon,
-              size: 22,
-              color: active ? KijaniColors.emerald : KijaniColors.slate500,
-            ),
-          ),
           const SizedBox(height: 3),
           Text(
             item.label,

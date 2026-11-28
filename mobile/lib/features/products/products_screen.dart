@@ -720,20 +720,12 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                     children: [
                       Container(
                         color: const Color(0xFFF1F5F9),
-                        child: currentImg.isNotEmpty
-                            ? Image.network(
-                                currentImg,
-                                fit: BoxFit.cover,
-                                width: double.infinity,
-                                height: double.infinity,
-                              )
-                            : const Center(
-                                child: Icon(
-                                  Icons.shopping_basket_outlined,
-                                  size: 72,
-                                  color: KijaniColors.emerald,
-                                ),
-                              ),
+                        child: KijaniSmartImage(
+                          imageUrl: currentImg,
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          height: double.infinity,
+                        ),
                       ),
                       if (discountPct > 0)
                         Positioned(
@@ -811,7 +803,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                             width: idx == _activeImageIdx ? 2 : 1,
                           ),
                         ),
-                        child: Image.network(images[idx], fit: BoxFit.contain),
+                        child: KijaniSmartImage(
+                          imageUrl: images[idx],
+                          width: 46,
+                          height: 46,
+                          fit: BoxFit.cover,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
                       ),
                     ),
                   ),

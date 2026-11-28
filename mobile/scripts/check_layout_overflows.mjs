@@ -105,6 +105,44 @@ for (const file of files) {
       });
     }
   }
+
+  // Find every `DropdownButtonFormField` or `DropdownButton` missing `isExpanded: true`
+  const ddRegex = /\bDropdownButton(?:FormField)?(?:<[^>]+>)?\s*\(/g;
+  let ddMatch;
+  while ((ddMatch = ddRegex.exec(src)) !== null) {
+    const startIdx = ddMatch.index;
+    const openParen = src.indexOf('(', startIdx);
+    const block = extractBalancedBlock(src, openParen);
+    const line = getLineNumber(src, startIdx);
+    if (!/isExpanded\s*:\s*true/.test(block)) {
+      findings.push({
+        file: rel,
+        line,
+        severity: 'HIGH',
+        reason: `DropdownButton/DropdownButtonFormField missing 'isExpanded: true' (causes internal Row right-overflow)`,
+        preview: block.split('\n').slice(0, 6).join('\n'),
+      });
+    }
+  }
+
+  // Find every `AlertDialog` containing `double.infinity` (crashes AlertDialog's IntrinsicWidth)
+  const alertRegex = /\bAlertDialog\s*\(/g;
+  let alertMatch;
+  while ((alertMatch = alertRegex.exec(src)) !== null) {
+    const startIdx = alertMatch.index;
+    const openParen = src.indexOf('(', startIdx);
+    const block = extractBalancedBlock(src, openParen);
+    const line = getLineNumber(src, startIdx);
+    if (/double\.infinity/.test(block)) {
+      findings.push({
+        file: rel,
+        line,
+        severity: 'HIGH',
+        reason: `AlertDialog contains 'double.infinity' (crashes RenderIntrinsicWidth with 'width.isFinite is not true')`,
+        preview: block.split('\n').slice(0, 6).join('\n'),
+      });
+    }
+  }
 }
 
 console.log(`Scanned ${files.length} Dart files in mobile/lib.`);
