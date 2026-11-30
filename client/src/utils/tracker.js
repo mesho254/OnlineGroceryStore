@@ -94,6 +94,19 @@ export const getTrackerSessionId = () => {
     }
 };
 
+export const rotateTrackerSessionId = () => {
+    try {
+        const nextSid =
+            typeof crypto !== 'undefined' && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem(SESSION_STORAGE_KEY, nextSid);
+        return nextSid;
+    } catch {
+        return null;
+    }
+};
+
 const getAuthToken = () => {
     try {
         const profile = JSON.parse(localStorage.getItem('profile'));

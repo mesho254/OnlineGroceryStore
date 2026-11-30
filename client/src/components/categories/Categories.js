@@ -19,7 +19,7 @@ const Categories = () => {
     const categories = [
         {
             display: "All",
-            subtitle: "50+ Items",
+            subtitle: "350+ Items",
             img: All,
             tint: "#ecfdf5",
             border: "#a7f3d0"

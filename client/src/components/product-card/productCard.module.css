@@ -20,36 +20,42 @@
 
 .image-wrapper {
     position: relative;
-    padding: 0.9rem 1rem 0.75rem;
-    background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f1f5f9 100%);
+    padding: 0;
+    background: #f1f5f9;
     height: 205px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
+    width: 100%;
+    overflow: hidden;
     border-bottom: 1px solid #f1f5f9;
 }
 
 .top-badges {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    width: 100%;
     z-index: 2;
+    pointer-events: none;
 }
 
 .badge-group {
     display: flex;
     align-items: center;
     gap: 0.35rem;
+    pointer-events: auto;
 }
 
 .badge {
     font-size: 0.68rem;
     font-weight: 800;
-    padding: 0.22rem 0.65rem;
+    padding: 0.25rem 0.68rem;
     border-radius: 999px;
     letter-spacing: 0.02em;
     line-height: 1.2;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
 .badge-flash {
@@ -59,25 +65,25 @@
 }
 
 .badge-discount {
-    background: #fee2e2;
+    background: rgba(254, 226, 226, 0.96);
     color: #dc2626;
     border: 1px solid #fecaca;
 }
 
 .badge-fresh {
-    background: rgba(236, 253, 245, 0.95);
+    background: rgba(236, 253, 245, 0.96);
     color: #047857;
     border: 1px solid #a7f3d0;
 }
 
 .badge-low {
-    background: #fffbeb;
+    background: rgba(255, 251, 235, 0.96);
     color: #b45309;
     border: 1px solid #fde68a;
 }
 
 .badge-soldout {
-    background: #f1f5f9;
+    background: rgba(241, 245, 249, 0.96);
     color: #64748b;
     border: 1px solid #cbd5e1;
 }
@@ -86,16 +92,17 @@
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(8px);
-    border: 1px solid #e2e8f0;
+    border: 1px solid rgba(226, 232, 240, 0.9);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     color: #64748b;
     transition: all 0.2s ease;
-    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+    pointer-events: auto;
 }
 
 .wishlist span {
@@ -122,27 +129,26 @@
 }
 
 .image-stage {
-    flex: 1;
+    display: block;
     width: 100%;
-    height: 135px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0.35rem;
+    height: 100%;
+    padding: 0;
     cursor: pointer;
+    overflow: hidden;
 }
 
 .image-stage img {
     width: 100%;
     height: 100%;
-    max-height: 130px;
-    object-fit: contain;
-    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-    filter: drop-shadow(0 8px 14px rgba(15, 23, 42, 0.08));
+    max-height: none;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .wrapper:hover .image-stage img {
-    transform: scale(1.08);
+    transform: scale(1.06);
 }
 
 .content {

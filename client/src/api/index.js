@@ -192,6 +192,7 @@ export const getRecommendations = () => API.get(`${PRODUCTS_BASEURL}/recommendat
 export const trackProductInteraction = (payload) =>
     API.post(`${PRODUCTS_BASEURL}/interactions`, payload);
 export const getFlashSaleProducts = () => API.get(`${PRODUCTS_BASEURL}/flash-sales`);
+export const getRecentStoreReviews = () => API.get(`${PRODUCTS_BASEURL}/reviews/recent`);
 export const getProductById = (id) => API.get(`${PRODUCTS_BASEURL}/${id}`);
 export const fetchPendingReviews = () => API.get(`${PRODUCTS_BASEURL}/pending-reviews`);
 export const checkProductReviewEligibility = (id, orderId) =>

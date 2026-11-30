@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/config/api_endpoints.dart';
 import '../../core/network/api_client.dart';
@@ -29,13 +30,21 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   List<Map<String, dynamic>> _recommendationShelves = [];
   List<Map<String, dynamic>> _flashSales = [];
   List<Map<String, dynamic>> _newestProducts = [];
   List<Map<String, dynamic>> _pickupStations = [];
   bool _loadingRecs = false;
   int _openFaqIdx = 0;
+
+  late final AnimationController _heroAnimCtrl;
+  late final PageController _flashPageCtrl;
+  Timer? _flashSlideTimer;
+  int _flashSlideIdx = 0;
+  bool _flashPaused = false;
+  String? _lastRecUserId;
 
   static const List<Map<String, dynamic>> howItWorks = [
     {
@@ -128,12 +137,75 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _heroAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2800),
+    )..repeat(reverse: true);
+    _flashPageCtrl = PageController(viewportFraction: 0.93);
+    _lastRecUserId = AuthSessionManager.instance.customerSession?.userId;
+    AuthSessionManager.instance.addListener(_onAuthSessionChanged);
+    _startFlashSlideshowTimer();
     _hydrateFromCacheAndFetch();
+  }
+
+  void _onAuthSessionChanged() {
+    final currentUid = AuthSessionManager.instance.customerSession?.userId;
+    if (currentUid != _lastRecUserId) {
+      _lastRecUserId = currentUid;
+      _recommendationShelves = [];
+      _hydrateFromCacheAndFetch(force: true);
+    }
+  }
+
+  void _startFlashSlideshowTimer() {
+    _flashSlideTimer?.cancel();
+    _flashSlideTimer = Timer.periodic(const Duration(milliseconds: 4200), (_) {
+      if (!mounted || _flashPaused) return;
+      final activeFlash = _activeFlashDeals();
+      if (activeFlash.length <= 1 || !_flashPageCtrl.hasClients) return;
+      final nextIdx = (_flashSlideIdx + 1) % activeFlash.length;
+      _flashPageCtrl.animateToPage(
+        nextIdx,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  List<Map<String, dynamic>> _activeFlashDeals([int? nowMs]) {
+    return _flashSales
+        .where(
+          (p) =>
+              !FlashCountdown.isFlashSaleExpired(p, nowMs) &&
+              PricingUtils.getDiscountPercent(p, nowMs) > 0,
+        )
+        .take(8)
+        .toList();
+  }
+
+  void _goToFlashSlide(int idx, int total) {
+    if (total <= 0 || !_flashPageCtrl.hasClients) return;
+    final target = (idx + total) % total;
+    _flashPageCtrl.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    AuthSessionManager.instance.removeListener(_onAuthSessionChanged);
+    _flashSlideTimer?.cancel();
+    _flashPageCtrl.dispose();
+    _heroAnimCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _hydrateFromCacheAndFetch({bool force = false}) async {
     final session = AuthSessionManager.instance;
-    final userId = session.customerSession?.userId ?? 'guest';
+    final userId =
+        session.customerSession?.userId ?? 'guest_${session.trackerSessionId}';
     final recKey = 'recommendations_$userId';
 
     // 1. Instant 0ms hydration from SWR cache
@@ -241,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final user = AuthSessionManager.instance.customerSession;
-    final displayedFlash = _flashSales.take(8).toList();
+    final displayedFlash = _activeFlashDeals();
     final displayedNewest = _newestProducts.take(4).toList();
     final activeStations = _pickupStations
         .where((s) => s['active'] != false)
@@ -254,201 +326,317 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 40),
         children: [
-          // 1. HERO SECTION — Deep Emerald Promo Card with Produce Imagery
+          // 1. ANIMATED HERO SECTION — Deep Emerald Promo Card with Floating Produce & Badges
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(26),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF064E3B),
-                    Color(0xFF047857),
-                    Color(0xFF10B981),
-                  ],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF064E3B).withValues(alpha: 0.28),
-                    blurRadius: 22,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                  Positioned(
-                    right: -46,
-                    top: -46,
-                    child: Container(
-                      width: 170,
-                      height: 170,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.08),
-                      ),
+            child: AnimatedBuilder(
+              animation: _heroAnimCtrl,
+              builder: (context, _) {
+                final t = Curves.easeInOut.transform(_heroAnimCtrl.value);
+                final floatOffset = (t - 0.5) * 12.0;
+                final pulseScale = 0.96 + (t * 0.12);
+
+                return Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(26),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFF064E3B),
+                        Color(0xFF047857),
+                        Color(0xFF10B981),
+                      ],
                     ),
-                  ),
-                  Positioned(
-                    left: -30,
-                    bottom: -50,
-                    child: Container(
-                      width: 130,
-                      height: 130,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.06),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF064E3B).withValues(alpha: 0.28),
+                        blurRadius: 22,
+                        offset: const Offset(0, 10),
                       ),
-                    ),
+                    ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.25),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        right: -46,
+                        top: -46,
+                        child: Transform.scale(
+                          scale: pulseScale,
+                          child: Container(
+                            width: 170,
+                            height: 170,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.09),
                             ),
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.bolt_rounded,
-                                size: 13,
-                                color: Color(0xFFFBBF24),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'FARM-TO-DOORSTEP IN 20 MIN',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
-                        const SizedBox(height: 12),
-                        RichText(
-                          text: const TextSpan(
-                            style: TextStyle(
-                              fontSize: 25,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              height: 1.15,
-                              letterSpacing: -0.4,
+                      ),
+                      Positioned(
+                        left: -30,
+                        bottom: -50,
+                        child: Transform.scale(
+                          scale: 2.0 - pulseScale,
+                          child: Container(
+                            width: 130,
+                            height: 130,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.06),
                             ),
-                            children: [
-                              TextSpan(text: 'Fresh Organic '),
-                              TextSpan(
-                                text: 'Groceries',
-                                style: TextStyle(color: Color(0xFFA7F3D0)),
-                              ),
-                              TextSpan(text: ' Delivered Fast.'),
-                            ],
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Handpicked farm-fresh kale, ripe fruits, premium meats & daily essentials — straight to your kitchen.',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
                                       color:
-                                          Colors.white.withValues(alpha: 0.85),
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.white,
-                                      foregroundColor: KijaniColors.emeraldDark,
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 11,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(999),
-                                      ),
-                                    ),
-                                    onPressed: () => widget.onNavigateProducts(),
-                                    icon: const Text(
-                                      'Shop Now',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                    label: const Icon(
-                                      Icons.arrow_forward_rounded,
-                                      size: 17,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: Colors.white,
-                                      side: BorderSide(
+                                          Colors.white.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
                                         color: Colors.white
-                                            .withValues(alpha: 0.55),
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 10,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(999),
+                                            .withValues(alpha: 0.25),
                                       ),
                                     ),
-                                    onPressed: () => widget.onNavigateProducts(
-                                      flashOnly: true,
-                                    ),
-                                    child: const Text(
-                                      '⚡ Flash Deals',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: const Color(0xFFFBBF24),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: const Color(0xFFFBBF24)
+                                                    .withValues(alpha: 0.4 + t * 0.4),
+                                                blurRadius: 4 + t * 5,
+                                                spreadRadius: 1 + t * 2,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        const Flexible(
+                                          child: Text(
+                                            'FARM-TO-DOORSTEP IN 20 MIN',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
+                                ),
+                                Transform.translate(
+                                  offset: Offset(0, -floatOffset * 0.45),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.92),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text('🥬', style: TextStyle(fontSize: 11)),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          '100% Farm Fresh',
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: KijaniColors.emeraldDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            RichText(
+                              text: const TextSpan(
+                                style: TextStyle(
+                                  fontSize: 25,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  height: 1.15,
+                                  letterSpacing: -0.4,
+                                ),
+                                children: [
+                                  TextSpan(text: 'Fresh Organic '),
+                                  TextSpan(
+                                    text: 'Groceries',
+                                    style: TextStyle(color: Color(0xFFA7F3D0)),
+                                  ),
+                                  TextSpan(text: ' Delivered Fast.'),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Image.asset(
-                              'assets/images/categories/fruits_vegetables.png',
-                              width: 140,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) =>
-                                  const SizedBox(width: 140),
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Handpicked farm-fresh kale, ripe fruits, premium meats & daily essentials — straight to your kitchen.',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: Colors.white
+                                              .withValues(alpha: 0.85),
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.white,
+                                          foregroundColor:
+                                              KijaniColors.emeraldDark,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 11,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                        ),
+                                        onPressed: () =>
+                                            widget.onNavigateProducts(),
+                                        icon: const Text(
+                                          'Shop Now',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                        label: const Icon(
+                                          Icons.arrow_forward_rounded,
+                                          size: 17,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: Colors.white,
+                                          side: BorderSide(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.55),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 10,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                        ),
+                                        onPressed: () =>
+                                            widget.onNavigateProducts(
+                                          flashOnly: true,
+                                        ),
+                                        child: const Text(
+                                          '⚡ Flash Deals',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Transform.translate(
+                                      offset: Offset(0, floatOffset),
+                                      child: Image.asset(
+                                        'assets/images/categories/fruits_vegetables.png',
+                                        width: 136,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) =>
+                                            const SizedBox(width: 136),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Transform.translate(
+                                      offset: Offset(0, floatOffset * 0.35),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: KijaniColors.slate900
+                                              .withValues(alpha: 0.85),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.bolt_rounded,
+                                              size: 12,
+                                              color: Color(0xFFFBBF24),
+                                            ),
+                                            SizedBox(width: 3),
+                                            Text(
+                                              '20-Min Dispatch',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
           const SizedBox(height: 12),
@@ -499,7 +687,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _buildProductGrid(displayedNewest),
           ],
 
-          // 4. FLASH SALES WITH LIVE COUNTDOWN TIMER
+          // 4. FLASH SALES WITH LIVE COUNTDOWN TIMER & AUTO-PLAYING SLIDESHOW
           if (displayedFlash.isNotEmpty) ...[
             const SizedBox(height: 26),
             Padding(
@@ -553,59 +741,445 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: KijaniColors.slate900,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  // Header Countdown Pill Synced to Soonest Product flash_sale_ends_at
-                  StreamBuilder<int>(
-                    stream: FlashCountdown.liveClockStream,
-                    builder: (context, snapshot) {
-                      final nowMs = snapshot.data ??
-                          DateTime.now().millisecondsSinceEpoch;
-                      final soonestMs =
-                          FlashCountdown.getSoonestFlashSaleEndMs(
-                        displayedFlash,
-                        nowMs,
-                      );
-                      final rem =
-                          FlashCountdown.formatRemainingTime(soonestMs, nowMs);
-                      return Container(
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Auto-playing live deals — reverts automatically to original price when timer ends.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: KijaniColors.slate500,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  // Header Countdown Pill + Slideshow Controls
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StreamBuilder<int>(
+                        stream: FlashCountdown.liveClockStream,
+                        builder: (context, snapshot) {
+                          final nowMs = snapshot.data ??
+                              DateTime.now().millisecondsSinceEpoch;
+                          final soonestMs =
+                              FlashCountdown.getSoonestFlashSaleEndMs(
+                            displayedFlash,
+                            nowMs,
+                          );
+                          final rem = FlashCountdown.formatRemainingTime(
+                            soonestMs,
+                            nowMs,
+                          );
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: KijaniColors.slate900,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'ENDS IN  ',
+                                  style: TextStyle(
+                                    color: Color(0xFF94A3B8),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  rem.toBannerClock(),
+                                  style: const TextStyle(
+                                    color: Color(0xFFFBBF24),
+                                    fontFamily: 'monospace',
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
+                          horizontal: 6,
+                          vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: KijaniColors.slate900,
+                          color: Colors.white,
                           borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: KijaniColors.slate200),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text(
-                              'ENDS IN  ',
-                              style: TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
+                            InkWell(
+                              onTap: () => _goToFlashSlide(
+                                _flashSlideIdx - 1,
+                                displayedFlash.length,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.chevron_left_rounded,
+                                  size: 18,
+                                  color: KijaniColors.slate900,
+                                ),
                               ),
                             ),
-                            Text(
-                              rem.toBannerClock(),
-                              style: const TextStyle(
-                                color: Color(0xFFFBBF24),
-                                fontFamily: 'monospace',
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w900,
+                            InkWell(
+                              onTap: () =>
+                                  setState(() => _flashPaused = !_flashPaused),
+                              borderRadius: BorderRadius.circular(999),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _flashPaused
+                                          ? Icons.play_arrow_rounded
+                                          : Icons.pause_rounded,
+                                      size: 15,
+                                      color: KijaniColors.emeraldDark,
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '${(_flashSlideIdx % displayedFlash.length) + 1}/${displayedFlash.length}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w900,
+                                        color: KijaniColors.slate900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () => _goToFlashSlide(
+                                _flashSlideIdx + 1,
+                                displayedFlash.length,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: KijaniColors.slate900,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 12),
-            _buildProductGrid(displayedFlash, showFlashTimer: true),
+
+            // Animated Auto-Playing Flash Sales Spotlight PageView Carousel
+            SizedBox(
+              height: 205,
+              child: PageView.builder(
+                controller: _flashPageCtrl,
+                itemCount: displayedFlash.length,
+                onPageChanged: (idx) {
+                  setState(() => _flashSlideIdx = idx);
+                },
+                itemBuilder: (context, idx) {
+                  final prod = displayedFlash[idx];
+                  final isCurrent =
+                      idx == (_flashSlideIdx % displayedFlash.length);
+                  final pid = (prod['product_id'] ?? '').toString();
+                  final cartItem = AuthSessionManager.instance.cart.firstWhere(
+                    (c) => c['product_id'] == pid,
+                    orElse: () => <String, dynamic>{},
+                  );
+                  final cartQty =
+                      (cartItem['quantity'] as num?)?.toInt() ?? 0;
+
+                  return AnimatedScale(
+                    scale: isCurrent ? 1.0 : 0.94,
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic,
+                    child: GestureDetector(
+                      onTap: () => widget.onOpenProductDetails(prod),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 4,
+                        ),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFF064E3B),
+                              Color(0xFF047857),
+                              Color(0xFF0F172A),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(22),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF064E3B)
+                                  .withValues(alpha: 0.25),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Stack(
+                              children: [
+                                Container(
+                                  width: 112,
+                                  height: 165,
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: KijaniSmartImage(
+                                    imageUrl:
+                                        (prod['image'] ?? '').toString(),
+                                    width: 96,
+                                    height: 145,
+                                    fit: BoxFit.contain,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFFF59E0B),
+                                          Color(0xFFDC2626),
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '⚡ -${PricingUtils.getDiscountPercent(prod)}%',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      StreamBuilder<int>(
+                                        stream: FlashCountdown.liveClockStream,
+                                        builder: (context, snap) {
+                                          final nowMs = snap.data ??
+                                              DateTime.now()
+                                                  .millisecondsSinceEpoch;
+                                          final rem = FlashCountdown
+                                              .formatRemainingTime(
+                                            FlashCountdown.getFlashSaleEndMs(
+                                              prod,
+                                              nowMs,
+                                            ),
+                                            nowMs,
+                                          );
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFBBF24)
+                                                  .withValues(alpha: 0.18),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: const Color(0xFFFBBF24)
+                                                    .withValues(alpha: 0.4),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              '⏱ ${rem.toCompactClock()}',
+                                              style: const TextStyle(
+                                                color: Color(0xFFFDE68A),
+                                                fontSize: 10,
+                                                fontFamily: 'monospace',
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        (prod['name'] ?? '').toString(),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w900,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${prod['category'] ?? 'Groceries'} • ${prod['weight'] ?? '500'}${prod['measurement'] ?? 'g'}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.75),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 2,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            '${PricingUtils.formatKES(PricingUtils.getEffectivePrice(prod))} KES',
+                                            style: const TextStyle(
+                                              color: Color(0xFFFDE68A),
+                                              fontSize: 15.5,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${PricingUtils.formatKES(PricingUtils.getOriginalPrice(prod))} KES',
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.6),
+                                              fontSize: 11,
+                                              decoration:
+                                                  TextDecoration.lineThrough,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        height: 34,
+                                        child: ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xFFF59E0B),
+                                            foregroundColor:
+                                                KijaniColors.slate900,
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                          ),
+                                          onPressed: () =>
+                                              widget.onUpdateCartQty(
+                                            prod,
+                                            cartQty + 1,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.add_shopping_cart_rounded,
+                                            size: 14,
+                                          ),
+                                          label: Text(
+                                            cartQty > 0
+                                                ? 'In Basket ($cartQty) • Add +1'
+                                                : 'Claim Flash Deal',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Animated Expanding Progress Dots
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(displayedFlash.length, (i) {
+                final active =
+                    i == (_flashSlideIdx % displayedFlash.length);
+                return GestureDetector(
+                  onTap: () => _goToFlashSlide(i, displayedFlash.length),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 260),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    height: 7,
+                    width: active ? 24 : 7,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? KijaniColors.amber
+                          : KijaniColors.slate200,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                );
+              }),
+            ),
           ],
 
           // 5. DUAL EDITORIAL SPOTLIGHT BANNERS

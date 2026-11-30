@@ -34,6 +34,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
   String? _category;
   String? _search;
   bool _flashOnly = false;
+  bool _organicOnly = false;
+  bool _topRatedOnly = false;
+  bool _inStockOnly = false;
+  String _priceBracket = 'ALL'; // 'ALL' | 'UNDER_150' | '150_350' | '350_700' | '700_PLUS'
+  String _sortBy = 'featured'; // 'featured' | 'price_asc' | 'price_desc' | 'discount_desc' | 'rating_desc' | 'name_asc'
 
   List<Map<String, dynamic>> _products = [];
   int _currentPage = 1;
@@ -41,6 +46,83 @@ class _ProductsScreenState extends State<ProductsScreen> {
   bool _loadingInitial = false;
   bool _loadingMore = false;
   final ScrollController _scrollController = ScrollController();
+
+  bool get _hasCustomFilters =>
+      _organicOnly ||
+      _topRatedOnly ||
+      _inStockOnly ||
+      _priceBracket != 'ALL' ||
+      _sortBy != 'featured';
+
+  void _resetCustomFilters() {
+    setState(() {
+      _flashOnly = false;
+      _organicOnly = false;
+      _topRatedOnly = false;
+      _inStockOnly = false;
+      _priceBracket = 'ALL';
+      _sortBy = 'featured';
+    });
+    _fetchFirstPage();
+  }
+
+  List<Map<String, dynamic>> get _filteredAndSortedProducts {
+    final list = _products.where((prod) {
+      if (_organicOnly && prod['is_organic'] == false) return false;
+      if (_topRatedOnly &&
+          ((prod['rating'] as num?)?.toDouble() ?? 4.7) < 4.8) {
+        return false;
+      }
+      if (_inStockOnly && ((prod['stock'] as num?)?.toInt() ?? 0) <= 0) {
+        return false;
+      }
+      final effPrice = PricingUtils.getEffectivePrice(prod);
+      if (_priceBracket == 'UNDER_150' && effPrice > 150) return false;
+      if (_priceBracket == '150_350' && (effPrice < 150 || effPrice > 350)) {
+        return false;
+      }
+      if (_priceBracket == '350_700' && (effPrice < 350 || effPrice > 700)) {
+        return false;
+      }
+      if (_priceBracket == '700_PLUS' && effPrice < 700) return false;
+      return true;
+    }).toList();
+
+    if (_sortBy == 'price_asc') {
+      list.sort(
+        (a, b) => PricingUtils.getEffectivePrice(a)
+            .compareTo(PricingUtils.getEffectivePrice(b)),
+      );
+    } else if (_sortBy == 'price_desc') {
+      list.sort(
+        (a, b) => PricingUtils.getEffectivePrice(b)
+            .compareTo(PricingUtils.getEffectivePrice(a)),
+      );
+    } else if (_sortBy == 'discount_desc') {
+      list.sort(
+        (a, b) => PricingUtils.getDiscountPercent(b)
+            .compareTo(PricingUtils.getDiscountPercent(a)),
+      );
+    } else if (_sortBy == 'rating_desc') {
+      list.sort(
+        (a, b) => (((b['rating'] as num?)?.toDouble() ?? 4.7))
+            .compareTo(((a['rating'] as num?)?.toDouble() ?? 4.7)),
+      );
+    } else if (_sortBy == 'name_asc') {
+      list.sort(
+        (a, b) => (a['name'] ?? '')
+            .toString()
+            .compareTo((b['name'] ?? '').toString()),
+      );
+    }
+    return list;
+  }
+
+  void _ensureAllPagesLoadedForFilter() {
+    if (_hasCustomFilters && _currentPage < _totalPages && !_loadingMore) {
+      _fetchNextPage();
+    }
+  }
 
   @override
   void initState() {
@@ -161,6 +243,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
             _products = [..._products, ...more];
             _currentPage = nextPage;
           });
+          if (_hasCustomFilters && _currentPage < _totalPages) {
+            _fetchNextPage();
+          }
         }
       }
     } catch (_) {
@@ -169,8 +254,54 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
+  Widget _buildFilterChip({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+    bool isAmber = false,
+  }) {
+    final activeBg = isAmber ? KijaniColors.amber : KijaniColors.emerald;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: active
+                ? activeBg
+                : (isAmber ? const Color(0xFFFFFBEB) : Colors.white),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: active
+                  ? activeBg
+                  : (isAmber
+                      ? const Color(0xFFFDE68A)
+                      : KijaniColors.slate200),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: active
+                  ? Colors.white
+                  : (isAmber
+                      ? const Color(0xFFB45309)
+                      : KijaniColors.slate700),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final displayProducts = _filteredAndSortedProducts;
     final headingText = (_search != null && _search!.isNotEmpty)
         ? 'Search: "$_search"'
         : _flashOnly
@@ -226,181 +357,211 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Flash Sale Filter Strip / Active Obsidian-Emerald Banner with Live Countdown
-          if (_search == null || _search!.isEmpty)
-            Padding(
+          // Smart Multi-Filter & Sort Toolbar
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _flashOnly
-                  ? Container(
-                      padding: const EdgeInsets.all(14),
+              children: [
+                _buildFilterChip(
+                  label: '⚡ Flash Deals',
+                  active: _flashOnly,
+                  isAmber: true,
+                  onTap: () {
+                    setState(() => _flashOnly = !_flashOnly);
+                    _fetchFirstPage();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '🌿 100% Organic',
+                  active: _organicOnly,
+                  onTap: () {
+                    setState(() => _organicOnly = !_organicOnly);
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '★ 4.8+ Top Rated',
+                  active: _topRatedOnly,
+                  onTap: () {
+                    setState(() => _topRatedOnly = !_topRatedOnly);
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '📦 In Stock Only',
+                  active: _inStockOnly,
+                  onTap: () {
+                    setState(() => _inStockOnly = !_inStockOnly);
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '≤ 150 KES',
+                  active: _priceBracket == 'UNDER_150',
+                  onTap: () {
+                    setState(() {
+                      _priceBracket =
+                          _priceBracket == 'UNDER_150' ? 'ALL' : 'UNDER_150';
+                    });
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '150–350 KES',
+                  active: _priceBracket == '150_350',
+                  onTap: () {
+                    setState(() {
+                      _priceBracket =
+                          _priceBracket == '150_350' ? 'ALL' : '150_350';
+                    });
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '350–700 KES',
+                  active: _priceBracket == '350_700',
+                  onTap: () {
+                    setState(() {
+                      _priceBracket =
+                          _priceBracket == '350_700' ? 'ALL' : '350_700';
+                    });
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+                _buildFilterChip(
+                  label: '700+ KES',
+                  active: _priceBracket == '700_PLUS',
+                  onTap: () {
+                    setState(() {
+                      _priceBracket =
+                          _priceBracket == '700_PLUS' ? 'ALL' : '700_PLUS';
+                    });
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Showing ${displayProducts.length} product${displayProducts.length == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: KijaniColors.slate700,
+                    ),
+                  ),
+                ),
+                if (_hasCustomFilters || _flashOnly) ...[
+                  InkWell(
+                    onTap: _resetCustomFilters,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFF064E3B),
-                            Color(0xFF0F172A),
-                          ],
+                        color: const Color(0xFFFEE2E2),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'Reset ✕',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: KijaniColors.danger,
                         ),
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF064E3B).withValues(alpha: 0.22),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '⚡ Flash Sales & Discounted Deals${_category != null ? ' • $_category' : ''}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                              InkWell(
-                                onTap: () {
-                                  setState(() => _flashOnly = false);
-                                  _fetchFirstPage();
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        Colors.white.withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Show All ✕',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          StreamBuilder<int>(
-                            stream: FlashCountdown.liveClockStream,
-                            builder: (context, snapshot) {
-                              final nowMs = snapshot.data ??
-                                  DateTime.now().millisecondsSinceEpoch;
-                              final soonestMs =
-                                  FlashCountdown.getSoonestFlashSaleEndMs(
-                                _products,
-                                nowMs,
-                              );
-                              final rem = FlashCountdown.formatRemainingTime(
-                                soonestMs,
-                                nowMs,
-                              );
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Text(
-                                      'NEXT DEAL ENDS IN  ',
-                                      style: TextStyle(
-                                        color: Color(0xFFA7F3D0),
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    Text(
-                                      rem.toBannerClock(),
-                                      style: const TextStyle(
-                                        color: Color(0xFFFBBF24),
-                                        fontFamily: 'monospace',
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                PopupMenuButton<String>(
+                  initialValue: _sortBy,
+                  onSelected: (val) {
+                    setState(() => _sortBy = val);
+                    _ensureAllPagesLoadedForFilter();
+                  },
+                  itemBuilder: (ctx) => const [
+                    PopupMenuItem(
+                      value: 'featured',
+                      child: Text('Sort: Featured & Newest'),
+                    ),
+                    PopupMenuItem(
+                      value: 'price_asc',
+                      child: Text('Price: Low to High'),
+                    ),
+                    PopupMenuItem(
+                      value: 'price_desc',
+                      child: Text('Price: High to Low'),
+                    ),
+                    PopupMenuItem(
+                      value: 'discount_desc',
+                      child: Text('Biggest Discount %'),
+                    ),
+                    PopupMenuItem(
+                      value: 'rating_desc',
+                      child: Text('Highest Rated ★'),
+                    ),
+                    PopupMenuItem(
+                      value: 'name_asc',
+                      child: Text('Name: A to Z'),
+                    ),
+                  ],
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: KijaniColors.slate200),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: Text(
-                            '${_products.length} fresh items available',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: KijaniColors.slate500,
-                            ),
-                          ),
+                        const Icon(
+                          Icons.swap_vert_rounded,
+                          size: 15,
+                          color: KijaniColors.emerald,
                         ),
-                        InkWell(
-                          onTap: () {
-                            setState(() => _flashOnly = true);
-                            _fetchFirstPage();
-                          },
-                          borderRadius: BorderRadius.circular(999),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [
-                                  Color(0xFFFEF3C7),
-                                  Color(0xFFFDE68A),
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(999),
-                              border:
-                                  Border.all(color: const Color(0xFFF59E0B)),
-                            ),
-                            child: const Text(
-                              '⚡ Flash Deals Only',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF92400E),
-                              ),
-                            ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _sortBy == 'price_asc'
+                              ? 'Price: Low → High'
+                              : _sortBy == 'price_desc'
+                                  ? 'Price: High → Low'
+                                  : _sortBy == 'discount_desc'
+                                      ? 'Biggest Discount'
+                                      : _sortBy == 'rating_desc'
+                                          ? 'Top Rated ★'
+                                          : _sortBy == 'name_asc'
+                                              ? 'Name: A–Z'
+                                              : 'Sort: Featured',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: KijaniColors.slate900,
                           ),
                         ),
                       ],
                     ),
+                  ),
+                ),
+              ],
             ),
+          ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           if (_loadingInitial && _products.isEmpty)
             const Padding(
               padding: EdgeInsets.all(40),
@@ -408,18 +569,28 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 child: CircularProgressIndicator(color: KijaniColors.emerald),
               ),
             )
-          else if (_products.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(
-                child: Text(
-                  'No products found matching your selection.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: KijaniColors.slate500,
-                    fontWeight: FontWeight.w700,
+          else if (displayProducts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(36),
+              child: Column(
+                children: [
+                  const Text(
+                    'No products found matching your active filters.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: KijaniColors.slate500,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
+                  if (_hasCustomFilters || _flashOnly) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      onPressed: _resetCustomFilters,
+                      child: const Text('Clear Filters'),
+                    ),
+                  ],
+                ],
               ),
             )
           else ...[
@@ -427,7 +598,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _products.length,
+              itemCount: displayProducts.length,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
                 mainAxisSpacing: 12,
@@ -435,7 +606,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 childAspectRatio: 0.60,
               ),
               itemBuilder: (context, idx) {
-                final prod = _products[idx];
+                final prod = displayProducts[idx];
                 return ProductCard(
                   product: prod,
                   showFlashTimer:
@@ -467,7 +638,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     border: Border.all(color: KijaniColors.slate200),
                   ),
                   child: Text(
-                    '✓ Showing all ${_products.length} products',
+                    '✓ Showing all ${displayProducts.length} matching products',
                     style: const TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,

@@ -14,7 +14,10 @@ class PricingUtils {
     return '$intPart.${parts[1]}';
   }
 
-  static int getDiscountPercent(Map<String, dynamic> product) {
+  static int getDiscountPercent(Map<String, dynamic> product, [int? nowMs]) {
+    if (FlashCountdown.isFlashSaleExpired(product, nowMs)) {
+      return 0;
+    }
     final d = (product['discount'] as num?)?.toInt() ?? 0;
     return d.clamp(0, 95);
   }
@@ -23,9 +26,12 @@ class PricingUtils {
     return ((product['price'] as num?) ?? 0).toDouble();
   }
 
-  static double getEffectivePrice(Map<String, dynamic> product) {
+  static double getEffectivePrice(Map<String, dynamic> product, [int? nowMs]) {
     final basePrice = getOriginalPrice(product);
-    final discount = getDiscountPercent(product);
+    if (FlashCountdown.isFlashSaleExpired(product, nowMs)) {
+      return basePrice;
+    }
+    final discount = getDiscountPercent(product, nowMs);
     if (discount > 0) {
       return double.parse((basePrice * (1 - discount / 100)).toStringAsFixed(2));
     }
@@ -36,8 +42,11 @@ class PricingUtils {
     return basePrice;
   }
 
-  static double getUnitSavings(Map<String, dynamic> product) {
-    return math.max(0, getOriginalPrice(product) - getEffectivePrice(product));
+  static double getUnitSavings(Map<String, dynamic> product, [int? nowMs]) {
+    return math.max(
+      0,
+      getOriginalPrice(product) - getEffectivePrice(product, nowMs),
+    );
   }
 }
 
@@ -76,12 +85,21 @@ class FlashCountdown {
     return midnight.millisecondsSinceEpoch;
   }
 
+  static bool isFlashSaleExpired(Map<String, dynamic>? product, [int? nowMs]) {
+    final rawEnds = product?['flash_sale_ends_at'];
+    if (rawEnds == null || rawEnds.toString().trim().isEmpty) return false;
+    final parsed = DateTime.tryParse(rawEnds.toString());
+    if (parsed == null) return false;
+    final currentMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    return parsed.millisecondsSinceEpoch <= currentMs;
+  }
+
   static int getFlashSaleEndMs(Map<String, dynamic>? product, [int? nowMs]) {
     final currentMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
     final rawEnds = product?['flash_sale_ends_at'];
     if (rawEnds != null && rawEnds.toString().isNotEmpty) {
       final parsed = DateTime.tryParse(rawEnds.toString());
-      if (parsed != null && parsed.millisecondsSinceEpoch > currentMs) {
+      if (parsed != null) {
         return parsed.millisecondsSinceEpoch;
       }
     }

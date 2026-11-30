@@ -57,6 +57,9 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
   // 'orders' | 'order_details' | 'wishlist' | 'profile' | 'notifications' |
   // 'privacy' | 'login' | 'admin' | 'seller'
   String _activeView = 'home';
+  final List<String> _viewHistory = [];
+  bool Function()? _subViewBackHandler;
+  DateTime? _lastExitBackPress;
   String? _selectedCategory;
   String? _searchQuery;
   bool _flashOnly = false;
@@ -66,6 +69,85 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
   int _unreadNotifs = 0;
 
   final _searchCtrl = TextEditingController();
+
+  void _navigateTo(
+    String nextView, {
+    VoidCallback? beforeNavigate,
+    bool clearHistory = false,
+  }) {
+    setState(() {
+      beforeNavigate?.call();
+      if (clearHistory) {
+        _viewHistory.clear();
+      } else if (_activeView != nextView) {
+        if (_viewHistory.isEmpty || _viewHistory.last != _activeView) {
+          _viewHistory.add(_activeView);
+        }
+        if (_viewHistory.length > 25) {
+          _viewHistory.removeAt(0);
+        }
+      }
+      _activeView = nextView;
+    });
+  }
+
+  void _handleSystemBack() {
+    // 1. Let active sub-view (Admin Console / Seller Portal) step back internally first
+    if ((_activeView == 'admin' || _activeView == 'seller') &&
+        _subViewBackHandler != null &&
+        _subViewBackHandler!()) {
+      return;
+    }
+
+    // 2. Pop from in-app navigation history stack if available
+    while (_viewHistory.isNotEmpty) {
+      final prev = _viewHistory.removeLast();
+      if (prev != _activeView) {
+        setState(() => _activeView = prev);
+        return;
+      }
+    }
+
+    // 3. Fallback logical parent screen if history is empty
+    if (_activeView != 'home') {
+      setState(() {
+        if (_activeView == 'product_details') {
+          _activeView = 'products';
+        } else if (_activeView == 'checkout') {
+          _activeView = 'cart';
+        } else if (_activeView == 'order_details') {
+          _activeView = 'orders';
+        } else {
+          _activeView = 'home';
+        }
+      });
+      return;
+    }
+
+    // 4. On Home screen with empty history: require double-back within 2s to exit app
+    final now = DateTime.now();
+    if (_lastExitBackPress == null ||
+        now.difference(_lastExitBackPress!) > const Duration(seconds: 2)) {
+      _lastExitBackPress = now;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Press back again to exit KijaniMart',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: KijaniColors.slate900,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
+      return;
+    }
+    SystemNavigator.pop();
+  }
 
   @override
   void initState() {
@@ -115,7 +197,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
   Future<void> _toggleWishlist(Map<String, dynamic> product) async {
     final session = AuthSessionManager.instance.customerSession;
     if (session == null) {
-      setState(() => _activeView = 'login');
+      _navigateTo('login');
       return;
     }
     final pid = (product['product_id'] ?? '').toString();
@@ -150,7 +232,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
   Future<void> _updateCartQty(Map<String, dynamic> product, int nextQty) async {
     final session = AuthSessionManager.instance.customerSession;
     if (session == null) {
-      setState(() => _activeView = 'login');
+      _navigateTo('login');
       return;
     }
     final pid = (product['product_id'] ?? '').toString();
@@ -224,40 +306,44 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
       );
     }
     FocusScope.of(context).unfocus();
-    setState(() {
-      _searchQuery = q.isEmpty ? null : q;
-      _selectedCategory = null;
-      _flashOnly = false;
-      _activeView = 'products';
-    });
+    _navigateTo(
+      'products',
+      beforeNavigate: () {
+        _searchQuery = q.isEmpty ? null : q;
+        _selectedCategory = null;
+        _flashOnly = false;
+      },
+    );
   }
 
   void _onDockSelected(int idx, AuthSessionData? session) {
-    setState(() {
-      switch (idx) {
-        case 0:
-          _activeView = 'home';
-          break;
-        case 1:
-          _selectedCategory = null;
-          _searchQuery = null;
-          _flashOnly = false;
-          _activeView = 'products';
-          break;
-        case 2:
-          if (session != null) {
-            _hydrateBackgroundProfileCartAndNotifs();
-          }
-          _activeView = session != null ? 'cart' : 'login';
-          break;
-        case 3:
-          _activeView = session != null ? 'orders' : 'login';
-          break;
-        case 4:
-          _activeView = session != null ? 'profile' : 'login';
-          break;
-      }
-    });
+    switch (idx) {
+      case 0:
+        _navigateTo('home');
+        break;
+      case 1:
+        _navigateTo(
+          'products',
+          beforeNavigate: () {
+            _selectedCategory = null;
+            _searchQuery = null;
+            _flashOnly = false;
+          },
+        );
+        break;
+      case 2:
+        if (session != null) {
+          _hydrateBackgroundProfileCartAndNotifs();
+        }
+        _navigateTo(session != null ? 'cart' : 'login');
+        break;
+      case 3:
+        _navigateTo(session != null ? 'orders' : 'login');
+        break;
+      case 4:
+        _navigateTo(session != null ? 'profile' : 'login');
+        break;
+    }
   }
 
   Widget _glassHeaderButton({
@@ -333,7 +419,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _activeView = 'home'),
+                        onTap: () => _navigateTo('home'),
                         child: Row(
                           children: [
                             Container(
@@ -395,7 +481,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
                       Padding(
                         padding: const EdgeInsets.only(left: 6),
                         child: InkWell(
-                          onTap: () => setState(() => _activeView = 'admin'),
+                          onTap: () => _navigateTo('admin'),
                           borderRadius: BorderRadius.circular(999),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -422,8 +508,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
                         icon: Icons.notifications_none_rounded,
                         tooltip: 'Notifications',
                         badgeCount: _unreadNotifs,
-                        onTap: () =>
-                            setState(() => _activeView = 'notifications'),
+                        onTap: () => _navigateTo('notifications'),
                       ),
                     if (session != null)
                       _glassHeaderButton(
@@ -431,12 +516,12 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
                         tooltip: 'My Wishlist',
                         badgeCount: session.wishlist.length,
                         badgeColor: const Color(0xFFE11D48),
-                        onTap: () => setState(() => _activeView = 'wishlist'),
+                        onTap: () => _navigateTo('wishlist'),
                       ),
                     _glassHeaderButton(
                       icon: Icons.storefront_rounded,
                       tooltip: 'KijaniMart Seller Center',
-                      onTap: () => setState(() => _activeView = 'seller'),
+                      onTap: () => _navigateTo('seller'),
                     ),
                   ],
                 ),
@@ -509,58 +594,65 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         final session = AuthSessionManager.instance.customerSession;
         final isSellerView = _activeView == 'seller';
 
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: isSellerView
-              ? SystemUiOverlayStyle.dark
-              : SystemUiOverlayStyle.light,
-          child: Scaffold(
-            backgroundColor: KijaniColors.slate50,
-            appBar: isSellerView ? null : _buildHeader(session),
-            body: SafeArea(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _buildActiveView(session),
-                  if (!isSellerView && _activeView != 'privacy')
-                    CookieConsentBanner(
-                      onOpenPrivacyNotice: () =>
-                          setState(() => _activeView = 'privacy'),
-                    ),
-                ],
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _handleSystemBack();
+          },
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: isSellerView
+                ? SystemUiOverlayStyle.dark
+                : SystemUiOverlayStyle.light,
+            child: Scaffold(
+              backgroundColor: KijaniColors.slate50,
+              appBar: isSellerView ? null : _buildHeader(session),
+              body: SafeArea(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildActiveView(session),
+                    if (!isSellerView && _activeView != 'privacy')
+                      CookieConsentBanner(
+                        onOpenPrivacyNotice: () => _navigateTo('privacy'),
+                      ),
+                  ],
+                ),
               ),
+              bottomNavigationBar: isSellerView
+                  ? null
+                  : KijaniFloatingCenterDock(
+                      selectedIndex: _bottomNavIndex,
+                      cartCount: AuthSessionManager.instance.cartCount,
+                      onSelect: (idx) => _onDockSelected(idx, session),
+                      items: [
+                        const KijaniDockItem(
+                          icon: Icons.home_outlined,
+                          activeIcon: Icons.home_rounded,
+                          label: 'Home',
+                        ),
+                        const KijaniDockItem(
+                          icon: Icons.grid_view_outlined,
+                          activeIcon: Icons.grid_view_rounded,
+                          label: 'Aisles',
+                        ),
+                        const KijaniDockItem(
+                          icon: Icons.local_shipping_outlined,
+                          activeIcon: Icons.local_shipping_rounded,
+                          label: 'Orders',
+                        ),
+                        KijaniDockItem(
+                          icon: Icons.person_outline_rounded,
+                          activeIcon: Icons.person_rounded,
+                          label:
+                              session != null ? session.firstName : 'Sign In',
+                          showAvatar: session != null,
+                          avatarUrl: session?.user['avatar']?.toString(),
+                          avatarFallbackName: session?.fullName,
+                        ),
+                      ],
+                    ),
             ),
-            bottomNavigationBar: isSellerView
-                ? null
-                : KijaniFloatingCenterDock(
-                    selectedIndex: _bottomNavIndex,
-                    cartCount: AuthSessionManager.instance.cartCount,
-                    onSelect: (idx) => _onDockSelected(idx, session),
-                    items: [
-                      const KijaniDockItem(
-                        icon: Icons.home_outlined,
-                        activeIcon: Icons.home_rounded,
-                        label: 'Home',
-                      ),
-                      const KijaniDockItem(
-                        icon: Icons.grid_view_outlined,
-                        activeIcon: Icons.grid_view_rounded,
-                        label: 'Aisles',
-                      ),
-                      const KijaniDockItem(
-                        icon: Icons.local_shipping_outlined,
-                        activeIcon: Icons.local_shipping_rounded,
-                        label: 'Orders',
-                      ),
-                      KijaniDockItem(
-                        icon: Icons.person_outline_rounded,
-                        activeIcon: Icons.person_rounded,
-                        label: session != null ? session.firstName : 'Sign In',
-                        showAvatar: session != null,
-                        avatarUrl: session?.user['avatar']?.toString(),
-                        avatarFallbackName: session?.fullName,
-                      ),
-                    ],
-                  ),
           ),
         );
       },
@@ -575,11 +667,13 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
           initialSearch: _searchQuery,
           initialFlashOnly: _flashOnly,
           onOpenProductDetails: (prod) {
-            setState(() {
-              _activeProductPreview = prod;
-              _activeProductId = (prod['product_id'] ?? '').toString();
-              _activeView = 'product_details';
-            });
+            _navigateTo(
+              'product_details',
+              beforeNavigate: () {
+                _activeProductPreview = prod;
+                _activeProductId = (prod['product_id'] ?? '').toString();
+              },
+            );
           },
           onToggleWishlist: _toggleWishlist,
           onUpdateCartQty: _updateCartQty,
@@ -589,7 +683,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         return ProductDetailsScreen(
           productId: _activeProductId,
           initialPreview: _activeProductPreview,
-          onBack: () => setState(() => _activeView = 'products'),
+          onBack: _handleSystemBack,
           onSelectRelatedProduct: (prod) {
             setState(() {
               _activeProductPreview = prod;
@@ -611,23 +705,23 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
           );
         }
         return CartScreen(
-          onExploreProducts: () => setState(() => _activeView = 'products'),
-          onProceedToCheckout: () => setState(() => _activeView = 'checkout'),
+          onExploreProducts: () => _navigateTo('products'),
+          onProceedToCheckout: () => _navigateTo('checkout'),
           onUpdateCartQty: _updateCartQty,
         );
 
       case 'checkout':
         return CheckoutScreen(
-          onBackToCart: () => setState(() => _activeView = 'cart'),
+          onBackToCart: _handleSystemBack,
           onOrderConfirmed: (orderId) {
-            setState(() {
-              if (orderId.isNotEmpty) {
-                _activeOrderId = orderId;
-                _activeView = 'order_details';
-              } else {
-                _activeView = 'orders';
-              }
-            });
+            if (orderId.isNotEmpty) {
+              _navigateTo(
+                'order_details',
+                beforeNavigate: () => _activeOrderId = orderId,
+              );
+            } else {
+              _navigateTo('orders');
+            }
           },
         );
 
@@ -643,23 +737,25 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         }
         return OrdersShipmentsHubScreen(
           onOpenOrderDetails: (oid) {
-            setState(() {
-              _activeOrderId = oid;
-              _activeView = 'order_details';
-            });
+            _navigateTo(
+              'order_details',
+              beforeNavigate: () => _activeOrderId = oid,
+            );
           },
         );
 
       case 'order_details':
         return OrderReceiptDetailScreen(
           orderId: _activeOrderId,
-          onBack: () => setState(() => _activeView = 'orders'),
+          onBack: _handleSystemBack,
           onRateDeliveredProduct: (productId, orderId) {
-            setState(() {
-              _activeProductId = productId;
-              _activeProductPreview = null;
-              _activeView = 'product_details';
-            });
+            _navigateTo(
+              'product_details',
+              beforeNavigate: () {
+                _activeProductId = productId;
+                _activeProductPreview = null;
+              },
+            );
           },
         );
 
@@ -675,15 +771,17 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         }
         return WishlistScreen(
           onOpenProductDetails: (prod) {
-            setState(() {
-              _activeProductPreview = prod;
-              _activeProductId = (prod['product_id'] ?? '').toString();
-              _activeView = 'product_details';
-            });
+            _navigateTo(
+              'product_details',
+              beforeNavigate: () {
+                _activeProductPreview = prod;
+                _activeProductId = (prod['product_id'] ?? '').toString();
+              },
+            );
           },
           onToggleWishlist: _toggleWishlist,
           onUpdateCartQty: _updateCartQty,
-          onExploreProducts: () => setState(() => _activeView = 'products'),
+          onExploreProducts: () => _navigateTo('products'),
         );
 
       case 'profile':
@@ -696,38 +794,38 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
           );
         }
         return ProfileScreen(
-          onOpenAdminConsole: () => setState(() => _activeView = 'admin'),
-          onOpenOrders: () => setState(() => _activeView = 'orders'),
+          onOpenAdminConsole: () => _navigateTo('admin'),
+          onOpenOrders: () => _navigateTo('orders'),
           onOpenOrderReceipt: (oid) {
-            setState(() {
-              _activeOrderId = oid;
-              _activeView = 'order_details';
-            });
+            _navigateTo(
+              'order_details',
+              beforeNavigate: () => _activeOrderId = oid,
+            );
           },
-          onSignedOut: () => setState(() => _activeView = 'home'),
+          onSignedOut: () => _navigateTo('home', clearHistory: true),
         );
 
       case 'notifications':
         return NotificationsScreen(
           onOpenOrder: (oid) {
-            setState(() {
-              _activeOrderId = oid;
-              _activeView = 'order_details';
-            });
+            _navigateTo(
+              'order_details',
+              beforeNavigate: () => _activeOrderId = oid,
+            );
           },
-          onOpenAdminConsole: () => setState(() => _activeView = 'admin'),
+          onOpenAdminConsole: () => _navigateTo('admin'),
         );
 
       case 'privacy':
         return PrivacyNoticeScreen(
-          onBackToShop: () => setState(() => _activeView = 'home'),
+          onBackToShop: _handleSystemBack,
         );
 
       case 'login':
         return AuthScreen(
           onAuthenticated: () {
             _hydrateBackgroundProfileCartAndNotifs();
-            setState(() => _activeView = 'home');
+            _navigateTo('home');
           },
         );
 
@@ -738,43 +836,47 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
           );
         }
         return AdminConsoleScreen(
+          onRegisterBackHandler: (fn) => _subViewBackHandler = fn,
           onOpenOrderReceipt: (oid) {
-            setState(() {
-              _activeOrderId = oid;
-              _activeView = 'order_details';
-            });
+            _navigateTo(
+              'order_details',
+              beforeNavigate: () => _activeOrderId = oid,
+            );
           },
         );
 
       case 'seller':
         return SellerPortalScreen(
-          onReturnToStorefront: () => setState(() => _activeView = 'home'),
+          onRegisterBackHandler: (fn) => _subViewBackHandler = fn,
+          onReturnToStorefront: _handleSystemBack,
         );
 
       case 'home':
       default:
         return HomeScreen(
           onNavigateProducts: ({String? category, bool flashOnly = false}) {
-            setState(() {
-              _selectedCategory = category;
-              _searchQuery = null;
-              _flashOnly = flashOnly;
-              _activeView = 'products';
-            });
+            _navigateTo(
+              'products',
+              beforeNavigate: () {
+                _selectedCategory = category;
+                _searchQuery = null;
+                _flashOnly = flashOnly;
+              },
+            );
           },
           onOpenProductDetails: (prod) {
-            setState(() {
-              _activeProductPreview = prod;
-              _activeProductId = (prod['product_id'] ?? '').toString();
-              _activeView = 'product_details';
-            });
+            _navigateTo(
+              'product_details',
+              beforeNavigate: () {
+                _activeProductPreview = prod;
+                _activeProductId = (prod['product_id'] ?? '').toString();
+              },
+            );
           },
           onNavigateOrders: () {
-            setState(() {
-              _activeView = session != null ? 'orders' : 'login';
-            });
+            _navigateTo(session != null ? 'orders' : 'login');
           },
-          onOpenSellerPortal: () => setState(() => _activeView = 'seller'),
+          onOpenSellerPortal: () => _navigateTo('seller'),
           onToggleWishlist: _toggleWishlist,
           onUpdateCartQty: _updateCartQty,
         );

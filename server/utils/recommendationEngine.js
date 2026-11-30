@@ -318,18 +318,31 @@ const scoreProductsForUser = async ({ user, sessionId }) => {
 
     const sixtyDaysAgo = new Date(Date.now() - 60 * MS_PER_DAY);
 
-    const interactionOrClauses = [];
-    if (user?._id) interactionOrClauses.push({ user_id: String(user._id) });
-    if (user?.email) interactionOrClauses.push({ user_email: String(user.email).toLowerCase() });
-    if (sessionId) interactionOrClauses.push({ session_id: sessionId });
+    // Strictly isolate logged-in account signals from logged-out guest session signals:
+    // - Logged-in user: match only this user's account interactions (user_id / user_email)
+    // - Logged-out guest: match only strictly anonymous guest interactions (user_id: null) for this sessionId
+    let interactionQuery = null;
+    if (user?._id || user?.email) {
+        const userOr = [];
+        if (user?._id) userOr.push({ user_id: String(user._id) });
+        if (user?.email) userOr.push({ user_email: String(user.email).toLowerCase() });
+        interactionQuery = {
+            $or: userOr,
+            created_at: { $gte: sixtyDaysAgo },
+        };
+    } else if (sessionId) {
+        interactionQuery = {
+            session_id: sessionId,
+            user_id: null,
+            user_email: null,
+            created_at: { $gte: sixtyDaysAgo },
+        };
+    }
 
     const [globalCtx, userInteractions, userOrders] = await Promise.all([
         getGlobalRecommendationContext(),
-        interactionOrClauses.length > 0
-            ? UserInteractions.find({
-                  $or: interactionOrClauses,
-                  created_at: { $gte: sixtyDaysAgo },
-              })
+        interactionQuery
+            ? UserInteractions.find(interactionQuery)
                   .sort({ created_at: -1 })
                   .limit(300)
                   .lean()

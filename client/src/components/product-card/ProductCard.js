@@ -45,11 +45,16 @@ const ProductCard = ({
 
     const isWishlisted = wishlist.includes(product.product_id);
     const isLowStock = product.stock > 0 && product.stock <= 10;
-    const discountPct = getDiscountPercent(product);
+    const hasFlashEndTimestamp = Boolean(product?.flash_sale_ends_at);
+    const shouldTickClock = Boolean(
+        (showFlashTimer || hasFlashEndTimestamp) &&
+        (product.flash_sale || Number(product?.discount || 0) > 0)
+    );
+    const nowMs = useLiveClock(shouldTickClock);
+    const discountPct = getDiscountPercent(product, nowMs);
     const originalPrice = getOriginalPrice(product);
-    const effectivePrice = getEffectivePrice(product);
-    const hasActiveFlashTimer = Boolean(showFlashTimer && (product.flash_sale || discountPct > 0));
-    const nowMs = useLiveClock(hasActiveFlashTimer);
+    const effectivePrice = getEffectivePrice(product, nowMs);
+    const hasActiveFlashTimer = Boolean(showFlashTimer && discountPct > 0);
     const flashRemaining = hasActiveFlashTimer
         ? formatRemainingTime(getFlashSaleEndMs(product, nowMs), nowMs)
         : null;

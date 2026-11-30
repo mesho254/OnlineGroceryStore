@@ -31,15 +31,21 @@ export const useLiveClock = (enabled = true) => {
     return nowMs;
 };
 
+export const isFlashSaleExpired = (product, nowMs = Date.now()) => {
+    if (!product?.flash_sale_ends_at) return false;
+    const parsed = new Date(product.flash_sale_ends_at).getTime();
+    return Number.isFinite(parsed) && parsed <= nowMs;
+};
+
 /**
  * Resolves the target end timestamp (ms) for a specific product's flash sale.
- * Uses the product's own `flash_sale_ends_at` when set in the future; otherwise
+ * Uses the product's own `flash_sale_ends_at` when set; otherwise
  * falls back to the end of today's deal cycle (local midnight).
  */
 export const getFlashSaleEndMs = (product, nowMs = Date.now()) => {
     if (product?.flash_sale_ends_at) {
         const parsed = new Date(product.flash_sale_ends_at).getTime();
-        if (Number.isFinite(parsed) && parsed > nowMs) {
+        if (Number.isFinite(parsed)) {
             return parsed;
         }
     }

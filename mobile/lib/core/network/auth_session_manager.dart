@@ -296,6 +296,12 @@ class AuthSessionManager extends ChangeNotifier {
       _customerRefreshTimer?.cancel();
       _customerSession = null;
       _cart = [];
+      // Rotate guest tracker session ID on sign-out and clear cached user recommendations
+      _trackerSessionId =
+          'sess_${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}';
+      await _prefs?.setString(sessionIdKey, _trackerSessionId);
+      _swrCache.removeWhere((k, _) => k.startsWith('recommendations_'));
+      await _prefs?.setString(swrCacheKey, jsonEncode(_swrCache));
     }
     notifyListeners();
   }

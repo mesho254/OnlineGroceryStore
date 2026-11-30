@@ -1,3 +1,5 @@
+import {rotateTrackerSessionId} from "./tracker";
+
 const PROFILE_STORAGE_KEY = 'profile';
 const SELLER_PROFILE_STORAGE_KEY = 'seller_profile';
 
@@ -136,6 +138,10 @@ const writeSessionByKey = (storageKey, eventName, data, { notify = true } = {}) 
 const clearSessionByKey = (storageKey, eventName, { notify = true, reason = 'expired' } = {}) => {
     try {
         localStorage.removeItem(storageKey);
+        if (storageKey === PROFILE_STORAGE_KEY) {
+            // Rotate anonymous guest tracker session on customer logout so guest mode never inherits the signed-out user's recommendations
+            rotateTrackerSessionId();
+        }
     } catch {
         // ignore storage errors
     }

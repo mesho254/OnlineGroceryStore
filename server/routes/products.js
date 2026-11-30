@@ -14,6 +14,7 @@ import {
     addProductReview,
     checkReviewEligibility,
     getPendingReviews,
+    getRecentStoreReviews,
     checkProductsStock,
     trackProductInteraction,
 } from "../controller/products/Products.js";
@@ -26,6 +27,7 @@ router.get("/", ShowProductsPerPage);
 router.get("/recommendations", ProductsRecommendations);
 router.post("/interactions", trackProductInteraction);
 router.get("/flash-sales", getFlashSaleProducts);
+router.get("/reviews/recent", getRecentStoreReviews);
 router.get("/search", productsSearch);
 router.get("/pending-reviews", auth, getPendingReviews);
 router.get("/:id/review-eligibility", auth, checkReviewEligibility);

@@ -12,7 +12,8 @@
     "dev": "nodemon index.js",
     "build": "node scripts/postinstall-fix.mjs",
     "postinstall": "node scripts/postinstall-fix.mjs",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "seed:more": "node seedMoreProducts.js"
   },
   "dependencies": {
     "@sendgrid/mail": "^7.7.0",

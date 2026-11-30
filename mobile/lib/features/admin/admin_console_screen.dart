@@ -18,11 +18,13 @@ import '../../shared/widgets/shared_widgets.dart';
 class AdminConsoleScreen extends StatefulWidget {
   final String initialSection;
   final ValueChanged<String> onOpenOrderReceipt;
+  final ValueChanged<bool Function()?>? onRegisterBackHandler;
 
   const AdminConsoleScreen({
     super.key,
     this.initialSection = 'overview',
     required this.onOpenOrderReceipt,
+    this.onRegisterBackHandler,
   });
 
   @override
@@ -110,7 +112,30 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   void initState() {
     super.initState();
     _section = widget.initialSection;
+    widget.onRegisterBackHandler?.call(_handleSubViewBack);
     _fetchAllAdminData();
+  }
+
+  @override
+  void dispose() {
+    widget.onRegisterBackHandler?.call(null);
+    super.dispose();
+  }
+
+  bool _handleSubViewBack() {
+    if (_section == 'new_product') {
+      if (_wizardStep > 1) {
+        setState(() => _wizardStep -= 1);
+        return true;
+      }
+      setState(() => _section = 'inventory');
+      return true;
+    }
+    if (_section != 'overview') {
+      setState(() => _section = 'overview');
+      return true;
+    }
+    return false;
   }
 
   void _showToast(String msg) {

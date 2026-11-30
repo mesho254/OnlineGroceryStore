@@ -13,10 +13,12 @@ import '../../shared/widgets/shared_widgets.dart';
 /// so signing in or switching accounts in Seller Center NEVER overwrites the Customer/Admin session.
 class SellerPortalScreen extends StatefulWidget {
   final VoidCallback onReturnToStorefront;
+  final ValueChanged<bool Function()?>? onRegisterBackHandler;
 
   const SellerPortalScreen({
     super.key,
     required this.onReturnToStorefront,
+    this.onRegisterBackHandler,
   });
 
   @override
@@ -71,9 +73,29 @@ class _SellerPortalScreenState extends State<SellerPortalScreen> {
   @override
   void initState() {
     super.initState();
+    widget.onRegisterBackHandler?.call(_handleSubViewBack);
     if (AuthSessionManager.instance.sellerSession != null) {
       _fetchSellerPortalData();
     }
+  }
+
+  @override
+  void dispose() {
+    widget.onRegisterBackHandler?.call(null);
+    super.dispose();
+  }
+
+  bool _handleSubViewBack() {
+    if (_showProductWizard) {
+      setState(() => _showProductWizard = false);
+      return true;
+    }
+    if (AuthSessionManager.instance.sellerSession != null &&
+        _tab != 'overview') {
+      setState(() => _tab = 'overview');
+      return true;
+    }
+    return false;
   }
 
   void _showToast(String msg) {
