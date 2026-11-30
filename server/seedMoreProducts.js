@@ -10,8 +10,8 @@ dns.setServers(["8.8.8.8", "8.8.4.4", "1.1.1.1"]);
 const mealDbImg = (ingredient) =>
   `https://www.themealdb.com/images/ingredients/${encodeURIComponent(ingredient)}.png`;
 
-const unsplash = (id) =>
-  `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=800&q=80`;
+const unsplash = (id, crop = "center") =>
+  `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=800&h=640&crop=${crop}&q=80`;
 
 // Curated visual pools by product sub-type so every product gets 4 distinct, relevant images
 const SUBTYPE_GALLERIES = {
@@ -189,9 +189,14 @@ const SUBTYPE_GALLERIES = {
     unsplash("1497034825429-c343d7c6a68f"),
     unsplash("1501443762994-82bd5dace89a"),
     unsplash("1570197788417-0e82375c9371"),
+    unsplash("1557142046-c704a3adf364"),
+    unsplash("1576506295286-5cda18df43e7"),
   ],
   sorbet_bars: [
     unsplash("1488900128323-21503983a07e"),
+    unsplash("1505394033641-40c6ad1178d7"),
+    unsplash("1557142046-c704a3adf364"),
+    unsplash("1576506295286-5cda18df43e7"),
     unsplash("1501443762994-82bd5dace89a"),
     unsplash("1563805042-7684c019e1cb"),
     unsplash("1497034825429-c343d7c6a68f"),

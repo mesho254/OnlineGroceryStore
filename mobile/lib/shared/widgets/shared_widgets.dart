@@ -90,6 +90,7 @@ class KijaniSmartImage extends StatelessWidget {
           width: w,
           height: h,
           fit: fit,
+          alignment: Alignment.center,
           gaplessPlayback: true,
           errorBuilder: (_, __, ___) => _buildFallback(),
         );
@@ -102,6 +103,7 @@ class KijaniSmartImage extends StatelessWidget {
         width: w,
         height: h,
         fit: fit,
+        alignment: Alignment.center,
         errorBuilder: (_, __, ___) => _buildFallback(),
       );
     } else {
@@ -110,16 +112,21 @@ class KijaniSmartImage extends StatelessWidget {
         width: w,
         height: h,
         fit: fit,
+        alignment: Alignment.center,
         errorBuilder: (_, __, ___) => _buildFallback(),
       );
     }
 
+    // Do NOT set `alignment` on Container here because `Align` loosens tight
+    // parent constraints (such as `StackFit.expand` / `Positioned.fill`), which
+    // would prevent portrait images from expanding across the full card width.
     final wrapped = Container(
       width: w,
       height: h,
-      alignment: w == null ? Alignment.center : null,
       color: backgroundColor,
-      child: child,
+      child: (w == null && h == null && fit == BoxFit.cover)
+          ? SizedBox.expand(child: child)
+          : child,
     );
 
     if (borderRadius != null) {
@@ -306,7 +313,7 @@ class CategoryAisleStrip extends StatelessWidget {
     {
       'name': 'All',
       'short': 'All Aisles',
-      'sub': '50+ Items',
+      'sub': '350+ Items',
       'image': 'assets/images/categories/all.png',
       'icon': Icons.storefront_rounded,
       'bg': Color(0xFFECFDF5),
@@ -544,7 +551,7 @@ class ProductCard extends StatelessWidget {
           children: [
             // Full-Bleed Covered Top Image Stage + Floating Badges & Wishlist Button
             SizedBox(
-              height: 142,
+              height: 134,
               width: double.infinity,
               child: ClipRRect(
                 borderRadius:
@@ -552,12 +559,12 @@ class ProductCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    KijaniSmartImage(
-                      imageUrl: image,
-                      width: double.infinity,
-                      height: double.infinity,
-                      fit: BoxFit.cover,
-                      fallbackIconSize: 46,
+                    Positioned.fill(
+                      child: KijaniSmartImage(
+                        imageUrl: image,
+                        fit: BoxFit.cover,
+                        fallbackIconSize: 46,
+                      ),
                     ),
                     Positioned(
                       top: 8,
@@ -607,7 +614,7 @@ class ProductCard extends StatelessWidget {
             // Card Content
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                padding: const EdgeInsets.fromLTRB(11, 8, 11, 11),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -649,7 +656,7 @@ class ProductCard extends StatelessWidget {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3.5),
 
                     // Product Title
                     Text(
@@ -657,13 +664,13 @@ class ProductCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w800,
                         color: KijaniColors.slate900,
-                        height: 1.2,
+                        height: 1.18,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3.5),
 
                     // Rating & Seller Row
                     Row(

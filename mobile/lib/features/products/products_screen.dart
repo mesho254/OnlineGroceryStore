@@ -599,11 +599,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: displayProducts.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: 0.60,
+                mainAxisExtent: _flashOnly ? 304 : 296,
               ),
               itemBuilder: (context, idx) {
                 final prod = displayProducts[idx];
@@ -889,13 +889,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Container(
-                        color: const Color(0xFFF1F5F9),
+                      Positioned.fill(
                         child: KijaniSmartImage(
                           imageUrl: currentImg,
                           fit: BoxFit.cover,
-                          width: double.infinity,
-                          height: double.infinity,
                         ),
                       ),
                       if (discountPct > 0)
@@ -1501,7 +1498,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               crossAxisCount: 2,
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
-              childAspectRatio: 0.60,
+              mainAxisExtent: 292,
             ),
             itemBuilder: (context, idx) {
               final rProd = related[idx];
@@ -1756,7 +1753,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                 crossAxisCount: 2,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: 0.60,
+                mainAxisExtent: 292,
               ),
               itemBuilder: (context, idx) {
                 final prod = _products[idx];

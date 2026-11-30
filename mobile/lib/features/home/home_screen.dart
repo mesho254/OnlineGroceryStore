@@ -651,7 +651,7 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               child: Row(
                 children: [
-                  _buildHeroStat('50+', 'Curated Products'),
+                  _buildHeroStat('350+', 'Curated Products'),
                   _buildStatDivider(),
                   _buildHeroStat('25%', 'Flash Discounts'),
                   _buildStatDivider(),
@@ -950,7 +950,7 @@ class _HomeScreenState extends State<HomeScreen>
                                 Container(
                                   width: 112,
                                   height: 165,
-                                  padding: const EdgeInsets.all(8),
+                                  clipBehavior: Clip.antiAlias,
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(18),
@@ -958,10 +958,10 @@ class _HomeScreenState extends State<HomeScreen>
                                   child: KijaniSmartImage(
                                     imageUrl:
                                         (prod['image'] ?? '').toString(),
-                                    width: 96,
-                                    height: 145,
-                                    fit: BoxFit.contain,
-                                    borderRadius: BorderRadius.circular(12),
+                                    width: 112,
+                                    height: 165,
+                                    fit: BoxFit.cover,
+                                    borderRadius: BorderRadius.circular(18),
                                   ),
                                 ),
                                 Positioned(
@@ -1887,16 +1887,21 @@ class _HomeScreenState extends State<HomeScreen>
     bool showReason = false,
     bool showFlashTimer = false,
   }) {
+    final double cardHeight = (showReason && showFlashTimer)
+        ? 322
+        : (showReason || showFlashTimer)
+            ? 302
+            : 282;
     return GridView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: items.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.60,
+        mainAxisExtent: cardHeight,
       ),
       itemBuilder: (context, idx) {
         final prod = items[idx];
