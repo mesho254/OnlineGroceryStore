@@ -94,9 +94,13 @@ class ApiEndpoints {
   static String cancelPendingCheckout(String orderId) =>
       '$paymentsBase/pending/${Uri.encodeComponent(orderId)}';
 
-  // Notifications
+  // Notifications & Real-Time Push
   static String notifications({String scope = 'all', int limit = 50}) =>
       '$notificationsBase?scope=${Uri.encodeQueryComponent(scope)}&limit=$limit';
+  static String notificationsStream({String scope = 'mine'}) =>
+      '$notificationsBase/stream?scope=${Uri.encodeQueryComponent(scope)}';
+  static String get notificationsDeviceToken => '$notificationsBase/device-token';
+  static String get notificationsTestPush => '$notificationsBase/test-push';
   static String markNotificationRead(String id) => '$notificationsBase/$id/read';
   static String markAllNotificationsRead({String scope = 'mine'}) =>
       '$notificationsBase/read-all?scope=${Uri.encodeQueryComponent(scope)}';

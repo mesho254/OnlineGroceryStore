@@ -12,6 +12,7 @@ import { WEBSITE_BASE_URL } from "../../services/BaseURLs.js";
 import { stripe } from "../../index.js";
 import { rollbackOrderData } from "../orders/Orders.js";
 import { generatePosReceiptPdfBuffer } from "../../utils/posReceiptPdf.js";
+import { notificationBus } from "../../utils/notificationBus.js";
 
 /**
  * Helper to create a delivery review notification and send the review email
@@ -603,5 +604,216 @@ export const orderConfirmation = async (req, res) => {
         res.status(200).json({ to, result: "Sent Successfully" });
     } catch (e) {
         res.status(400).json({ message: e.message });
+    }
+};
+
+/**
+ * Real-time Server-Sent Events (SSE) push stream for mobile APK & web clients.
+ * Pushes newly created notifications immediately without polling delay.
+ */
+export const streamUserNotifications = async (req, res) => {
+    try {
+        const userId = req.userId || req.body.id;
+        const user = await Users.findById(userId, {
+            _id: 1,
+            email: 1,
+            first_name: 1,
+            last_name: 1,
+            role: 1,
+        }).lean();
+
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        const userIdStr = String(user._id);
+        const userEmailLower = String(user.email || "").toLowerCase();
+        const isAdmin = user.role === "ADMIN";
+        const requestedScope = String(req.query.scope || (isAdmin ? "all" : "mine")).toLowerCase();
+        const scope = isAdmin && requestedScope === "all" ? "all" : "mine";
+
+        res.setHeader("Content-Type", "text/event-stream");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
+        if (typeof res.flushHeaders === "function") {
+            res.flushHeaders();
+        }
+
+        const sendEvent = (eventName, payload) => {
+            try {
+                res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+            } catch {
+                // ignore broken pipe
+            }
+        };
+
+        sendEvent("connected", {
+            user_id: userIdStr,
+            scope,
+            ts: Date.now(),
+        });
+
+        const onNotificationCreated = (rawNotif) => {
+            if (!rawNotif) return;
+            const isMine =
+                (rawNotif.user_id && String(rawNotif.user_id) === userIdStr) ||
+                (rawNotif.user_email &&
+                    String(rawNotif.user_email).toLowerCase() === userEmailLower);
+
+            if (!isMine && !(isAdmin && scope === "all")) {
+                return;
+            }
+
+            sendEvent("notification", {
+                _id: rawNotif._id ? String(rawNotif._id) : "",
+                type: rawNotif.type || "SYSTEM",
+                title: cleanAccidentalUndefined(rawNotif.title),
+                message: cleanAccidentalUndefined(rawNotif.message),
+                order_id: rawNotif.order_id || "",
+                product_id: rawNotif.product_id || "",
+                link: rawNotif.link || "/notifications",
+                is_mine: isMine,
+                created_at: rawNotif.created_at || new Date().toISOString(),
+            });
+        };
+
+        notificationBus.on("notification:created", onNotificationCreated);
+
+        const heartbeatTimer = setInterval(() => {
+            try {
+                res.write(`: heartbeat ${Date.now()}\n\n`);
+            } catch {
+                // ignore
+            }
+        }, 25000);
+
+        req.on("close", () => {
+            clearInterval(heartbeatTimer);
+            notificationBus.off("notification:created", onNotificationCreated);
+            try {
+                res.end();
+            } catch {
+                // ignore
+            }
+        });
+    } catch (error) {
+        if (!res.headersSent) {
+            return res.status(500).json({ message: error.message });
+        }
+    }
+};
+
+/**
+ * Registers or updates a mobile APK push device record on the authenticated user.
+ */
+export const registerPushDevice = async (req, res) => {
+    try {
+        const userId = req.userId || req.body.id;
+        const {
+            device_id,
+            platform = "android",
+            token = "",
+            push_enabled = true,
+            app_version = "1.0.0",
+        } = req.body || {};
+
+        const cleanDeviceId = String(device_id || "").trim();
+        if (!cleanDeviceId) {
+            return res.status(400).json({ message: "device_id is required" });
+        }
+
+        const user = await Users.findById(userId);
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        const existingDevices = Array.isArray(user.push_devices) ? [...user.push_devices] : [];
+        const idx = existingDevices.findIndex((d) => d.device_id === cleanDeviceId);
+        const record = {
+            device_id: cleanDeviceId,
+            platform: String(platform || "android").toLowerCase(),
+            token: String(token || ""),
+            push_enabled: Boolean(push_enabled),
+            app_version: String(app_version || "1.0.0"),
+            last_seen_at: new Date(),
+        };
+
+        if (idx >= 0) {
+            existingDevices[idx] = record;
+        } else {
+            existingDevices.unshift(record);
+        }
+
+        user.push_devices = existingDevices.slice(0, 10);
+        await user.save();
+
+        return res.status(200).json({
+            message: "Push device registered successfully",
+            device: record,
+            active_devices: user.push_devices.length,
+        });
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};
+
+/**
+ * Unregisters a mobile APK push device on logout.
+ */
+export const unregisterPushDevice = async (req, res) => {
+    try {
+        const userId = req.userId || req.body.id;
+        const deviceId = String(req.body?.device_id || req.query?.device_id || "").trim();
+
+        if (!deviceId) {
+            return res.status(200).json({ message: "No device_id specified" });
+        }
+
+        await Users.findByIdAndUpdate(userId, {
+            $pull: { push_devices: { device_id: deviceId } },
+        });
+
+        return res.status(200).json({ message: "Push device unregistered" });
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};
+
+/**
+ * Sends a real end-to-end test notification for the signed-in user so they can verify
+ * instant server-to-APK Android push notifications right after installing the APK.
+ */
+export const sendTestPushNotification = async (req, res) => {
+    try {
+        const userId = req.userId || req.body.id;
+        const user = await Users.findById(userId, {
+            _id: 1,
+            email: 1,
+            first_name: 1,
+        }).lean();
+
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        const firstName = user.first_name || "Shopper";
+        const created = await Notifications.create({
+            user_id: String(user._id),
+            user_email: user.email,
+            type: "SYSTEM",
+            title: "KijaniMart Push Alerts Are Live! 🥬⚡",
+            message: `Hi ${firstName}! Real-time order tracking, 20-minute rider dispatch alerts, and flash deal notifications are active on this device.`,
+            link: "/notifications",
+            read: false,
+            dismissed_popup: false,
+        });
+
+        return res.status(201).json({
+            message: "Test push notification sent",
+            notification: created,
+        });
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
     }
 };

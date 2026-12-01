@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'core/config/api_endpoints.dart';
 import 'core/network/api_client.dart';
 import 'core/network/auth_session_manager.dart';
+import 'core/notifications/push_notification_service.dart';
 import 'features/admin/admin_console_screen.dart';
 import 'features/auth/auth_screens.dart';
 import 'features/cart_checkout/cart_checkout_screens.dart';
@@ -21,6 +22,7 @@ void main() async {
     AuthSessionManager.instance.init(),
     ApiEndpoints.autoSelectBestBackend(),
   ]);
+  await PushNotificationService.instance.init();
   runApp(const KijaniMartMobileApp());
 }
 
@@ -52,7 +54,8 @@ class KijaniMartMainShell extends StatefulWidget {
   State<KijaniMartMainShell> createState() => _KijaniMartMainShellState();
 }
 
-class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
+class _KijaniMartMainShellState extends State<KijaniMartMainShell>
+    with WidgetsBindingObserver {
   // Active View: 'home' | 'products' | 'product_details' | 'cart' | 'checkout' |
   // 'orders' | 'order_details' | 'wishlist' | 'profile' | 'notifications' |
   // 'privacy' | 'login' | 'admin' | 'seller'
@@ -152,7 +155,104 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
+    final push = PushNotificationService.instance;
+    push.onUnreadCountChanged = (count) {
+      if (mounted && _unreadNotifs != count) {
+        setState(() => _unreadNotifs = count);
+      }
+    };
+    push.onNotificationTap = _handlePushNotificationTap;
+
     _hydrateBackgroundProfileCartAndNotifs();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      push.consumePendingTapPayload();
+      push.ensurePermissionPromptedOnce();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      PushNotificationService.instance.onAppResumed();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      PushNotificationService.instance.onAppPaused();
+    }
+  }
+
+  void _handlePushNotificationTap(Map<String, dynamic> payload) {
+    if (!mounted) return;
+    final notifId = (payload['notification_id'] ?? '').toString();
+    final type = (payload['type'] ?? '').toString().toUpperCase();
+    final orderId = (payload['order_id'] ?? '').toString();
+    final productId = (payload['product_id'] ?? '').toString();
+    final link = (payload['link'] ?? '').toString();
+    final isSeller = payload['is_seller'] == true;
+
+    if (notifId.isNotEmpty &&
+        AuthSessionManager.instance.customerSession != null &&
+        !isSeller) {
+      ApiClient.instance.dio
+          .patch(ApiEndpoints.markNotificationRead(notifId))
+          .then((_) => PushNotificationService.instance.syncNow(
+                showLocalForNew: false,
+              ))
+          .catchError((_) {});
+    }
+
+    if (isSeller) {
+      _navigateTo('seller');
+      return;
+    }
+
+    if (type == 'FLASH_DEAL' || link.contains('flash=true')) {
+      _navigateTo(
+        'products',
+        beforeNavigate: () {
+          _selectedCategory = null;
+          _searchQuery = null;
+          _flashOnly = true;
+        },
+      );
+      return;
+    }
+
+    if (orderId.isNotEmpty) {
+      _navigateTo(
+        'order_details',
+        beforeNavigate: () => _activeOrderId = orderId,
+      );
+      return;
+    }
+
+    if (productId.isNotEmpty) {
+      _navigateTo(
+        'product_details',
+        beforeNavigate: () {
+          _activeProductId = productId;
+          _activeProductPreview = null;
+        },
+      );
+      return;
+    }
+
+    if (link.startsWith('/admin') &&
+        AuthSessionManager.instance.customerSession?.isAdmin == true) {
+      _navigateTo('admin');
+      return;
+    }
+
+    _navigateTo('notifications');
   }
 
   Future<void> _hydrateBackgroundProfileCartAndNotifs() async {
@@ -503,13 +603,12 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
                           ),
                         ),
                       ),
-                    if (session != null)
-                      _glassHeaderButton(
-                        icon: Icons.notifications_none_rounded,
-                        tooltip: 'Notifications',
-                        badgeCount: _unreadNotifs,
-                        onTap: () => _navigateTo('notifications'),
-                      ),
+                    _glassHeaderButton(
+                      icon: Icons.notifications_none_rounded,
+                      tooltip: 'Notifications & Push Alerts',
+                      badgeCount: session != null ? _unreadNotifs : 0,
+                      onTap: () => _navigateTo('notifications'),
+                    ),
                     if (session != null)
                       _glassHeaderButton(
                         icon: Icons.favorite_border_rounded,
@@ -714,6 +813,8 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
         return CheckoutScreen(
           onBackToCart: _handleSystemBack,
           onOrderConfirmed: (orderId) {
+            PushNotificationService.instance.notifyOrderConfirmed(orderId);
+            PushNotificationService.instance.syncNow(showLocalForNew: false);
             if (orderId.isNotEmpty) {
               _navigateTo(
                 'order_details',
@@ -814,6 +915,7 @@ class _KijaniMartMainShellState extends State<KijaniMartMainShell> {
             );
           },
           onOpenAdminConsole: () => _navigateTo('admin'),
+          onOpenLogin: () => _navigateTo('login'),
         );
 
       case 'privacy':

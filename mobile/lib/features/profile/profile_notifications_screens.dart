@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/config/api_endpoints.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/auth_session_manager.dart';
+import '../../core/notifications/push_notification_service.dart';
 import '../../core/utils/app_utils.dart';
 import '../../shared/widgets/shared_widgets.dart';
 
@@ -1335,11 +1336,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 class NotificationsScreen extends StatefulWidget {
   final ValueChanged<String> onOpenOrder;
   final VoidCallback onOpenAdminConsole;
+  final VoidCallback? onOpenLogin;
 
   const NotificationsScreen({
     super.key,
     required this.onOpenOrder,
     required this.onOpenAdminConsole,
+    this.onOpenLogin,
   });
 
   @override
@@ -1352,17 +1355,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   final String _statusFilter = 'ALL'; // 'ALL' | 'UNREAD' | 'READ'
   String _search = '';
   bool _loading = true;
+  bool _sendingTestPush = false;
+  String _pushBannerMsg = '';
 
   @override
   void initState() {
     super.initState();
+    PushNotificationService.instance.refreshPermissionStatus();
     _fetchNotifications();
   }
 
   Future<void> _fetchNotifications() async {
+    final session = AuthSessionManager.instance.customerSession;
+    if (session == null) {
+      if (mounted) {
+        setState(() {
+          _allNotifications = [];
+          _loading = false;
+        });
+      }
+      return;
+    }
     setState(() => _loading = true);
-    final isAdmin =
-        AuthSessionManager.instance.customerSession?.isAdmin ?? false;
+    final isAdmin = session.isAdmin;
     try {
       final res = await ApiClient.instance.dio.get(
         ApiEndpoints.notifications(scope: isAdmin ? 'all' : 'mine', limit: 60),
@@ -1381,16 +1396,375 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _markAllRead() async {
-    final isAdmin =
-        AuthSessionManager.instance.customerSession?.isAdmin ?? false;
+    final session = AuthSessionManager.instance.customerSession;
+    if (session == null) return;
+    final isAdmin = session.isAdmin;
     try {
       await ApiClient.instance.dio.patch(
         ApiEndpoints.markAllNotificationsRead(
           scope: isAdmin ? _scope : 'mine',
         ),
       );
+      await PushNotificationService.instance.cancelAllTrayNotifications();
+      await PushNotificationService.instance.syncNow(showLocalForNew: false);
       await _fetchNotifications();
     } catch (_) {}
+  }
+
+  Future<void> _handleSendTestPush() async {
+    setState(() {
+      _sendingTestPush = true;
+      _pushBannerMsg = '';
+    });
+    final msg = await PushNotificationService.instance.sendTestPushNotification();
+    if (!mounted) return;
+    setState(() {
+      _sendingTestPush = false;
+      _pushBannerMsg = msg;
+    });
+    if (AuthSessionManager.instance.customerSession != null) {
+      await _fetchNotifications();
+    }
+  }
+
+  Widget _buildPushToggleRow({
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    bool enabled = true,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: enabled ? KijaniColors.slate900 : KijaniColors.slate500,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: KijaniColors.slate500,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Switch(
+            value: value,
+            activeThumbColor: Colors.white,
+            activeTrackColor: KijaniColors.emerald,
+            onChanged: enabled ? onChanged : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPushNotificationControlsCard() {
+    return ListenableBuilder(
+      listenable: PushNotificationService.instance,
+      builder: (context, _) {
+        final push = PushNotificationService.instance;
+        final isReady = push.hasPermission && push.pushEnabled;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: isReady ? KijaniColors.emeraldBorder : const Color(0xFFFDE68A),
+              width: 1.4,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: KijaniColors.slate900.withValues(alpha: 0.04),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: isReady
+                          ? KijaniColors.emeraldLight
+                          : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Icon(
+                      isReady
+                          ? Icons.notifications_active_rounded
+                          : Icons.notifications_off_rounded,
+                      color: isReady
+                          ? KijaniColors.emerald
+                          : const Color(0xFFD97706),
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Android Push Notifications',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w900,
+                            color: KijaniColors.slate900,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isReady
+                              ? (push.sseConnected
+                                  ? 'Live SSE + 24/7 Background Sync Active'
+                                  : 'Real-Time + Background Sync Active')
+                              : (!push.hasPermission
+                                  ? 'Tap Enable to allow Android system alerts'
+                                  : 'Push notifications are currently paused'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: KijaniColors.slate500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isReady
+                          ? KijaniColors.emeraldLight
+                          : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isReady ? '● LIVE' : 'OFF',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: isReady
+                            ? KijaniColors.emeraldDark
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (!push.hasPermission) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: KijaniColors.emerald,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final granted = await push.requestPermission();
+                        if (!granted && mounted) {
+                          setState(() {
+                            _pushBannerMsg =
+                                'Notifications permission is blocked in Android Settings. Tap "Open Settings" to turn it on.';
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.notifications_on_rounded, size: 16),
+                      label: const Text(
+                        'Enable Push Notifications',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: KijaniColors.slate700,
+                        side: const BorderSide(color: KijaniColors.slate200),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      onPressed: push.openSystemNotificationSettings,
+                      icon: const Icon(Icons.settings_outlined, size: 15),
+                      label: const Text(
+                        'Open Settings',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              const Divider(height: 1, color: KijaniColors.slate200),
+              const SizedBox(height: 4),
+              _buildPushToggleRow(
+                title: 'Enable Push Alerts on This Phone',
+                subtitle:
+                    'Heads-up Android notifications even when the app is closed',
+                value: push.pushEnabled,
+                onChanged: (v) => push.setPushEnabled(v),
+              ),
+              _buildPushToggleRow(
+                title: 'Order, Rider & Delivery Alerts',
+                subtitle:
+                    'Instant checkout confirmation, dispatch milestones & reviews',
+                value: push.ordersEnabled,
+                enabled: push.pushEnabled,
+                onChanged: (v) => push.setOrdersEnabled(v),
+              ),
+              _buildPushToggleRow(
+                title: 'Flash Sales & Price Drop Alerts',
+                subtitle:
+                    'Get notified immediately when new limited-time deals go live',
+                value: push.dealsEnabled,
+                enabled: push.pushEnabled,
+                onChanged: (v) => push.setDealsEnabled(v),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: KijaniColors.slate900,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: _sendingTestPush ? null : _handleSendTestPush,
+                    icon: _sendingTestPush
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 15),
+                    label: Text(
+                      _sendingTestPush ? 'Sending...' : 'Send Test Push',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: KijaniColors.emeraldDark,
+                      side: const BorderSide(color: KijaniColors.emeraldBorder),
+                      backgroundColor: KijaniColors.emeraldLight,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    onPressed: () async {
+                      await push.syncNow(showLocalForNew: true);
+                      await push.triggerNativeBackgroundSync();
+                      await _fetchNotifications();
+                      if (mounted) {
+                        setState(() {
+                          _pushBannerMsg =
+                              '✓ Notification sync & Android background worker refreshed.';
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.sync_rounded, size: 15),
+                    label: const Text(
+                      'Sync Now',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_pushBannerMsg.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: KijaniColors.emeraldLight,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: KijaniColors.emeraldBorder),
+                  ),
+                  child: Text(
+                    _pushBannerMsg,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: KijaniColors.emeraldDark,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -1623,292 +1997,356 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
           ),
 
-          if (isAdmin) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: KijaniColors.slate200),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _scope = 'all'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _scope == 'all'
-                              ? KijaniColors.emerald
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'All Platform (${_allNotifications.length})',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: _scope == 'all'
-                                ? Colors.white
-                                : KijaniColors.slate700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _scope = 'mine'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _scope == 'mine'
-                              ? KijaniColors.emerald
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'Mine Only ($mineCount)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: _scope == 'mine'
-                                ? Colors.white
-                                : KijaniColors.slate700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 12),
-          TextField(
-            onChanged: (v) => setState(() => _search = v),
-            decoration: InputDecoration(
-              hintText: 'Search by Order ID, message, or user...',
-              hintStyle: const TextStyle(
-                fontSize: 13,
-                color: KijaniColors.slate500,
-              ),
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                color: KijaniColors.emerald,
-              ),
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(vertical: 14),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: KijaniColors.slate200),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: KijaniColors.slate200),
-              ),
-            ),
-          ),
           const SizedBox(height: 14),
+          _buildPushNotificationControlsCard(),
 
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(
-                child: CircularProgressIndicator(color: KijaniColors.emerald),
-              ),
-            )
-          else if (filtered.isEmpty)
+          if (AuthSessionManager.instance.customerSession == null) ...[
+            const SizedBox(height: 14),
             Container(
-              padding: const EdgeInsets.all(28),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: KijaniColors.slate200),
               ),
-              child: const Center(
-                child: Text(
-                  'No notifications matching your current filter.',
-                  style: TextStyle(
-                    color: KijaniColors.slate500,
-                    fontWeight: FontWeight.w700,
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.lock_open_rounded,
+                    size: 32,
+                    color: KijaniColors.emerald,
                   ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Sign In for Personal Order & Rider Alerts',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: KijaniColors.slate900,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Flash deal push notifications already work as a guest. Sign in to receive live checkout confirmations, rider dispatch updates, and delivery review alerts.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: KijaniColors.slate500,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (widget.onOpenLogin != null) ...[
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: KijaniColors.emerald,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      onPressed: widget.onOpenLogin,
+                      icon: const Icon(Icons.login_rounded, size: 16),
+                      label: const Text(
+                        'Sign In Now',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ] else ...[
+            if (isAdmin) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: KijaniColors.slate200),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _scope = 'all'),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _scope == 'all'
+                                ? KijaniColors.emerald
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'All Platform (${_allNotifications.length})',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: _scope == 'all'
+                                  ? Colors.white
+                                  : KijaniColors.slate700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _scope = 'mine'),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _scope == 'mine'
+                                ? KijaniColors.emerald
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'Mine Only ($mineCount)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: _scope == 'mine'
+                                  ? Colors.white
+                                  : KijaniColors.slate700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            )
-          else
-            ...filtered.map((notif) {
-              final isRead = notif['read'] == true;
-              final orderId = notif['order_id']?.toString();
-              final type = (notif['type'] ?? '').toString().toUpperCase();
-              final isStock = type.contains('STOCK');
-              final isShip = type.contains('SHIP') || type.contains('DELIVER');
+            ],
 
-              final iconData = isStock
-                  ? Icons.inventory_2_rounded
-                  : isShip
-                      ? Icons.local_shipping_rounded
-                      : Icons.shopping_bag_rounded;
-              final iconBg = isStock
-                  ? const Color(0xFFFEF3C7)
-                  : isShip
-                      ? const Color(0xFFDBEAFE)
-                      : KijaniColors.emeraldLight;
-              final iconColor = isStock
-                  ? const Color(0xFFD97706)
-                  : isShip
-                      ? const Color(0xFF2563EB)
-                      : KijaniColors.emerald;
+            const SizedBox(height: 12),
+            TextField(
+              onChanged: (v) => setState(() => _search = v),
+              decoration: InputDecoration(
+                hintText: 'Search by Order ID, message, or user...',
+                hintStyle: const TextStyle(
+                  fontSize: 13,
+                  color: KijaniColors.slate500,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: KijaniColors.emerald,
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: KijaniColors.slate200),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: KijaniColors.slate200),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(
+                  child: CircularProgressIndicator(color: KijaniColors.emerald),
+                ),
+              )
+            else if (filtered.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isRead
-                        ? KijaniColors.slate200
-                        : KijaniColors.emeraldBorder,
-                    width: isRead ? 1 : 1.5,
+                  border: Border.all(color: KijaniColors.slate200),
+                ),
+                child: const Center(
+                  child: Text(
+                    'No notifications matching your current filter.',
+                    style: TextStyle(
+                      color: KijaniColors.slate500,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: KijaniColors.slate900.withValues(alpha: 0.04),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: iconBg,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(iconData, color: iconColor, size: 22),
+              )
+            else
+              ...filtered.map((notif) {
+                final isRead = notif['read'] == true;
+                final orderId = notif['order_id']?.toString();
+                final type = (notif['type'] ?? '').toString().toUpperCase();
+                final isStock = type.contains('STOCK');
+                final isShip = type.contains('SHIP') || type.contains('DELIVER');
+
+                final iconData = isStock
+                    ? Icons.inventory_2_rounded
+                    : isShip
+                        ? Icons.local_shipping_rounded
+                        : Icons.shopping_bag_rounded;
+                final iconBg = isStock
+                    ? const Color(0xFFFEF3C7)
+                    : isShip
+                        ? const Color(0xFFDBEAFE)
+                        : KijaniColors.emeraldLight;
+                final iconColor = isStock
+                    ? const Color(0xFFD97706)
+                    : isShip
+                        ? const Color(0xFF2563EB)
+                        : KijaniColors.emerald;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isRead
+                          ? KijaniColors.slate200
+                          : KijaniColors.emeraldBorder,
+                      width: isRead ? 1 : 1.5,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  (notif['title'] ?? 'Notification').toString(),
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: KijaniColors.slate900,
+                    boxShadow: [
+                      BoxShadow(
+                        color: KijaniColors.slate900.withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: iconBg,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(iconData, color: iconColor, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    (notif['title'] ?? 'Notification').toString(),
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: KijaniColors.slate900,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              if (!isRead)
-                                Container(
-                                  width: 9,
-                                  height: 9,
-                                  decoration: const BoxDecoration(
-                                    color: KijaniColors.emerald,
-                                    shape: BoxShape.circle,
+                                if (!isRead)
+                                  Container(
+                                    width: 9,
+                                    height: 9,
+                                    decoration: const BoxDecoration(
+                                      color: KijaniColors.emerald,
+                                      shape: BoxShape.circle,
+                                    ),
                                   ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            (notif['message'] ?? '').toString(),
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: KijaniColors.slate700,
-                              height: 1.38,
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              if (orderId != null && orderId.isNotEmpty)
-                                InkWell(
-                                  onTap: () => widget.onOpenOrder(orderId),
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: KijaniColors.emeraldLight,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: KijaniColors.emeraldBorder,
+                            const SizedBox(height: 4),
+                            Text(
+                              (notif['message'] ?? '').toString(),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: KijaniColors.slate700,
+                                height: 1.38,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                if (orderId != null && orderId.isNotEmpty)
+                                  InkWell(
+                                    onTap: () => widget.onOpenOrder(orderId),
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
                                       ),
-                                    ),
-                                    child: Text(
-                                      'Open Order #$orderId →',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: KijaniColors.emeraldDark,
+                                      decoration: BoxDecoration(
+                                        color: KijaniColors.emeraldLight,
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: KijaniColors.emeraldBorder,
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ),
-                              if (!isRead && notif['_id'] != null)
-                                InkWell(
-                                  onTap: () async {
-                                    await ApiClient.instance.dio.patch(
-                                      ApiEndpoints.markNotificationRead(
-                                        notif['_id'].toString(),
-                                      ),
-                                    );
-                                    _fetchNotifications();
-                                  },
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 11,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: KijaniColors.slate50,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: KijaniColors.slate200,
-                                      ),
-                                    ),
-                                    child: const Text(
-                                      '✓ Mark read',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: KijaniColors.slate700,
+                                      child: Text(
+                                        'Open Order #$orderId →',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: KijaniColors.emeraldDark,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
-                        ],
+                                if (!isRead && notif['_id'] != null)
+                                  InkWell(
+                                    onTap: () async {
+                                      await ApiClient.instance.dio.patch(
+                                        ApiEndpoints.markNotificationRead(
+                                          notif['_id'].toString(),
+                                        ),
+                                      );
+                                      await PushNotificationService.instance
+                                          .syncNow(showLocalForNew: false);
+                                      _fetchNotifications();
+                                    },
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: KijaniColors.slate50,
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: KijaniColors.slate200,
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        '✓ Mark read',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: KijaniColors.slate700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            }),
+                    ],
+                  ),
+                );
+              }),
+          ],
         ],
       ),
     );

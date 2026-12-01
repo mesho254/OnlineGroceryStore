@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { emitNotificationCreated } from "../utils/notificationBus.js";
 
 const { Schema } = mongoose;
 
@@ -51,6 +52,28 @@ notificationSchema.index({ created_at: -1 });
 notificationSchema.index({ user_id: 1, created_at: -1 });
 notificationSchema.index({ user_email: 1, created_at: -1 });
 notificationSchema.index({ user_id: 1, type: 1, created_at: -1 });
+
+notificationSchema.pre("save", function (next) {
+    this.$locals = this.$locals || {};
+    this.$locals.wasNew = this.isNew;
+    next();
+});
+
+notificationSchema.post("save", function (doc) {
+    if (this.$locals?.wasNew && doc && !doc.read) {
+        emitNotificationCreated(doc);
+    }
+});
+
+notificationSchema.post("insertMany", function (docs) {
+    if (Array.isArray(docs)) {
+        for (const doc of docs) {
+            if (doc && !doc.read) {
+                emitNotificationCreated(doc);
+            }
+        }
+    }
+});
 
 const Notifications = mongoose.model("Notifications", notificationSchema);
 export default Notifications;

@@ -87,6 +87,19 @@ const UsersSchema = new Schema({
         ],
         default: [],
     },
+    push_devices: {
+        type: [
+            {
+                device_id: { type: String, required: true },
+                platform: { type: String, default: "android" },
+                token: { type: String, default: "" },
+                push_enabled: { type: Boolean, default: true },
+                app_version: { type: String, default: "1.0.0" },
+                last_seen_at: { type: Date, default: Date.now },
+            },
+        ],
+        default: [],
+    },
 });
 
 UsersSchema.pre("save", async function (next) {
